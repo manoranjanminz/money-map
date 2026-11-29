@@ -305,6 +305,24 @@ def liquid_snapshot(liquid_meta, hist_dir='out/h'):
     funds.sort(key=lambda f: (f['cat'], -(f.get('r3m') if f.get('r3m') is not None else (f.get('r1y') if f.get('r1y') is not None else -999))))
     return funds
 
+def sbi_ttbr():
+    """SBI's daily USD telegraphic-transfer buying rate (the rate Schedule FA asks for), from the public archive at
+    github.com/sahilgupta/sbi-fx-ratekeeper. Writes out/sbi_usd.json {"YYYY-MM-DD": rate}."""
+    text = get('https://raw.githubusercontent.com/sahilgupta/sbi-fx-ratekeeper/main/csv_files/SBI_REFERENCE_RATES_USD.csv').decode('utf-8', 'replace')
+    rows = list(csv.reader(io.StringIO(text)))
+    head = [h.strip().upper() for h in rows[0]]
+    i_d = next(i for i, h in enumerate(head) if 'DATE' in h)
+    i_r = next(i for i, h in enumerate(head) if 'TT' in h and 'BUY' in h)
+    out = {}
+    for r in rows[1:]:
+        try:
+            d = r[i_d].strip()[:10]; v = float(r[i_r])
+            if v > 0 and re.match(r'\d{4}-\d{2}-\d{2}$', d): out[d] = v
+        except (ValueError, IndexError): continue
+    if len(out) < 100: raise RuntimeError(f'only {len(out)} SBI rates; header {head}')
+    json.dump(out, open('out/sbi_usd.json', 'w'), separators=(',', ':'))
+    print('SBI TT buying rates', len(out), min(out), 'to', max(out), 'latest', out[max(out)])
+
 def main():
     p, asOf, liquid_meta = {}, {}, {}
     eq, d = nse()
@@ -326,6 +344,8 @@ def main():
     except Exception as e: G = None; print('gold failed:', e)
     json.dump({'v': 1, 'gold': G, 'made': dt.datetime.utcnow().strftime('%Y-%m-%dT%H:%MZ'), 'asOf': asOf, 'p': p}, open('out/in.json', 'w'), separators=(',', ':'))
     print('size', os.path.getsize('out/in.json'))
+    try: sbi_ttbr()
+    except Exception as e: print('SBI rates failed:', e)
     try:
         lf = liquid_snapshot(liquid_meta)
         if lf:
