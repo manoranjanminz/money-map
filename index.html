@@ -569,6 +569,7 @@ td.desc{cursor:pointer}
       <h2>Your statements</h2><p class="sub">Your holdings fill in from these. Each month, add the newest CAS and US statement with <b>📥 Add</b> at the top. Files are read on this device and never uploaded.</p>
       <div id="ivPw"></div>
       <div id="ivSrc"></div>
+      <div id="ivManual"></div>
       <div class="hint" style="margin-top:10px">Gold, EPF, or anything not in a statement? <button class="btn ghost" id="btnHoldAdd" style="font-size:13px;padding:3px 8px">+ Add it by hand</button></div>
       <div id="ivClr" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:flex-end"><button class="btn danger" id="btnIvClear" style="font-size:13px">🗑 Clear investments</button></div>
     </div>
@@ -3214,7 +3215,7 @@ $('gsheet').addEventListener('click', e => {
 
 /* ---------- investments ---------- */
 const SRC_KINDS = {
-  cas: {e: '🏛️', n: 'CDSL CAS', what: 'All your demat holdings (Groww, INDstocks…) and mutual fund folios, with values', how: 'The monthly CAS email from CDSL. The password is your PAN in capitals.'},
+  cas: {e: '🏛️', n: 'CDSL CAS', what: 'All your demat holdings (Groww, INDstocks…) and mutual fund folios, with values', how: 'The monthly CAS email from CDSL. The password is your PAN in capitals'},
   gStocks: {e: '🟢', n: 'Groww stocks order history', what: 'What you paid for your Groww shares, and when', how: 'Groww → Profile → Reports → Transactions → Stocks order history, widest date range'},
   gMF: {e: '🟢', n: 'Groww mutual funds order history', what: 'What you paid for funds bought on Groww, and when', how: 'Groww → Profile → Reports → Transactions → Mutual funds order history'},
   us: {e: '🇺🇸', n: 'INDmoney US monthly statement', what: 'Your US holdings with their value and dollar cost', how: 'INDmoney → US Stocks → Manage → Account Statement, the latest month'},
@@ -3364,6 +3365,20 @@ document.addEventListener('click', e => {
   if(b.dataset.armed !== '1'){ b.dataset.armed = '1'; b.textContent = 'Tap again'; return; }
   delete S.inv.src[b.dataset.srcdel]; invRebuild(); save(); render(); toast('Statement removed');
 });
+// holdings typed in by hand (gold, EPF…), listed where they're added, each with Edit and Remove
+function renderManual(){
+  const M = S.inv.holdings.map((x, i) => ({...x, i})).filter(x => x.src === 'manual');
+  $('ivManual').innerHTML = M.length ? `<div class="hgroup" style="padding-top:14px"><span>Added by hand</span><span>${money(M.reduce((s, x) => s + x.value, 0))}</span></div>` + M.map(x => `<div class="src">
+      <span>${INV.CLASS[x.cls].e}</span><div><b>${esc(x.name)}</b><div class="meta">${esc(INV.CLASS[x.cls].n)} · ${esc(x.account)} · ${money(x.value)}${x.asOf ? ` · as of ${dShort(x.asOf)}` : ''}</div></div>
+      <span style="display:flex;gap:2px"><button class="btn ghost" data-hold="${x.i}" style="font-size:12.5px;padding:4px 8px">Edit</button><button class="btn ghost danger" data-mandel="${x.i}" style="font-size:12.5px;padding:4px 8px">Remove</button></span></div>`).join('') : '';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-mandel]'); if(!b) return;
+  if(b.dataset.armed !== '1'){ b.dataset.armed = '1'; b.textContent = 'Tap again'; return; }
+  const i = +b.dataset.mandel, gone = S.inv.holdings[i];
+  S.inv.holdings.splice(i, 1); invRecord(); save(); render();
+  toast(`Removed ${gone.name}`, {label: 'Undo', fn: () => { S.inv.holdings.splice(i, 0, gone); invRecord(); save(); render(); }});
+});
 function renderSources(){
   const src = S.inv.src;
   $('ivSrc').innerHTML = Object.entries(SRC_KINDS).map(([k, d]) => {
@@ -3447,6 +3462,7 @@ function renderInvest(){
   if($('btnHoldAdd2')) $('btnHoldAdd2').onclick = () => openHold(null);
   if($('btnInvFiles2')) $('btnInvFiles2').onclick = () => $('ivFile').click();
   renderSources();
+  renderManual();
   renderIvClear();
 }
 
@@ -3573,7 +3589,9 @@ $('gsheet').addEventListener('click', e => {
   if(e.target.id === 'impReset'){ delete S.inv.ovr[S.inv.holdings[+$('gsheet').dataset.hi].key]; invRebuild(); save(); closeGoal(); render(); toast('Back to the statement figure'); return; }
   if(e.target.id !== 'hDel') return;
   if(e.target.dataset.armed !== '1'){ e.target.dataset.armed = '1'; e.target.textContent = 'Tap again to remove'; return; }
-  S.inv.holdings.splice(+$('gsheet').dataset.hi, 1); invRecord(); save(); closeGoal(); render(); toast('Holding removed');
+  const i = +$('gsheet').dataset.hi, gone = S.inv.holdings[i];
+  S.inv.holdings.splice(i, 1); invRecord(); save(); closeGoal(); render();
+  toast(`Removed ${gone.name}`, {label: 'Undo', fn: () => { S.inv.holdings.splice(i, 0, gone); invRecord(); save(); render(); }});
 });
 
 /* ---------- month in review ---------- */
