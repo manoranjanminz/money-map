@@ -1,0 +1,9 @@
+# Personal statements must never be committed: real files live outside the repo.
+# Tests use made-up data in tests/fixtures (JSON) only.
+*.pdf
+*.xlsx
+*.xls
+*.csv
+*.txt
+statements/
+uploads/
