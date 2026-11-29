@@ -316,7 +316,10 @@ td.desc{cursor:pointer}
 .pinrow input{width:120px}
 .pinrow input::placeholder{letter-spacing:0}
 /* spending / investments switch */
-.viewsw{display:flex;margin:-8px 0 18px;padding:4px;max-width:360px}
+.viewrow{display:flex;align-items:center;gap:10px;margin:-8px 0 18px}
+.viewsw{display:flex;padding:4px;flex:0 1 360px;min-width:0}
+#btnAddInv{flex:none;padding:9px 14px}
+@media (max-width:420px){.viewrow .lbl2{display:none}}
 .viewsw button{flex:1;padding:8px 12px;font-size:14px}
 /* investments */
 .ivstack{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--surface-2);gap:2px;margin:4px 0 12px}
@@ -370,10 +373,12 @@ td.desc{cursor:pointer}
     <button class="btn ghost" id="btnSettings" aria-label="Settings">⚙️<span class="lbl"> Settings</span></button>
     <button class="btn ghost hidden" id="btnClear">Clear<span class="lbl"> data</span></button>
     <button class="btn primary hidden" id="btnAdd">+ Add<span class="lbl"> statement</span></button>
-    <button class="btn primary hidden" id="btnAddInv">📥 Add<span class="lbl"> statements</span></button>
   </header>
-  <div class="seg viewsw" id="viewSw" role="tablist" aria-label="Section">
-    <button data-view="spend" role="tab">💸 Spending</button><button data-view="invest" role="tab">📈 Investments</button>
+  <div class="viewrow">
+    <div class="seg viewsw" id="viewSw" role="tablist" aria-label="Section">
+      <button data-view="spend" role="tab">💸 Spending</button><button data-view="invest" role="tab">📈 Investments</button>
+    </div>
+    <button class="btn primary hidden" id="btnAddInv">📥 Add<span class="lbl2"> statements</span></button>
   </div>
 
   <input type="file" id="file" accept=".csv,.txt,.xls,.xlsx,.pdf" multiple class="hidden">
