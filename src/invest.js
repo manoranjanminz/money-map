@@ -9,6 +9,7 @@ const INV = (() => {
     {k: 'us_etf', n: 'US ETFs', e: '🌎', ccy: 'USD', single: false},
     {k: 'gold', n: 'Gold', e: '🪙', ccy: 'INR', single: false},
     {k: 'epf', n: 'EPF / PF', e: '🏛️', ccy: 'INR', single: false},
+    {k: 'us_cash', n: 'US cash', e: '💵', ccy: 'USD', single: false},
     {k: 'other', n: 'Other', e: '📁', ccy: 'INR', single: false},
   ];
   const CLASS = Object.fromEntries(CLASSES.map(c => [c.k, c]));
@@ -65,7 +66,8 @@ const INV = (() => {
     // gain only counts holdings whose full cost is known; the rest would make it look bigger than it is
     const K = H.filter(h => h.costOk), invested = K.reduce((s, h) => s + h.invested, 0), knownValue = K.reduce((s, h) => s + h.value, 0);
     const U = H.filter(h => !h.costOk);
-    const dates = H.map(h => h.asOf).filter(Boolean).sort();
+    // how fresh the prices are: market holdings only (EPF or gold added by hand are valued on their own schedule)
+    const dates = H.filter(h => h.src !== 'manual').map(h => h.asOf).filter(Boolean).sort();
     return {
       count: positions(H).length, value, invested, knownValue, gain: knownValue - invested, gainPct: invested > 0 ? (knownValue - invested) / invested : null,
       unknownCount: U.length, unknownValue: U.reduce((s, h) => s + h.value, 0),
@@ -77,9 +79,11 @@ const INV = (() => {
   }
 
   // Largest positions and which single companies are over your limit (default 15% of the portfolio).
+  const NOT_MARKET = new Set(['epf', 'gold', 'us_cash', 'other']);
   function concentration(holdings, limit = 0.15){
+    // shares and funds only: EPF, gold and cash can be big without being the risk this is about
     const P = positions(holdings), total = P.reduce((s, p) => s + p.value, 0);
-    const rows = P.map(p => ({...p, share: total > 0 ? p.value / total : 0, single: CLASS[p.cls].single}));
+    const rows = P.filter(p => !NOT_MARKET.has(p.cls)).map(p => ({...p, share: total > 0 ? p.value / total : 0, single: CLASS[p.cls].single}));
     rows.forEach(r => { r.over = r.single && r.share > limit; });
     const top5 = rows.slice(0, 5).reduce((s, r) => s + r.share, 0);
     return {rows, total, limit, over: rows.filter(r => r.over), top5, multiAccount: rows.filter(r => r.accounts.length > 1)};

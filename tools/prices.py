@@ -86,7 +86,7 @@ def nse():
             isin, px = (r.get('ISIN') or '').strip(), r.get('ClsPric')
             if isin and px and (r.get('SctySrs') or '').strip() in ('EQ', 'BE', 'BZ', 'SM', 'ST'):
                 out[isin] = [round(float(px), 4), d.isoformat()]
-                if (r.get('TckrSymb') or '').strip() == 'GOLDBEES': SYM['GOLDBEES'] = isin
+                if (r.get('TckrSymb') or '').strip() in ('GOLDBEES', 'NIFTYBEES'): SYM[r['TckrSymb'].strip()] = isin
         if out: return out, d.isoformat()
     return {}, None
 
@@ -342,7 +342,7 @@ def main():
     os.makedirs('out', exist_ok=True)
     try: G = gold(); print('gold', G)
     except Exception as e: G = None; print('gold failed:', e)
-    json.dump({'v': 1, 'gold': G, 'made': dt.datetime.utcnow().strftime('%Y-%m-%dT%H:%MZ'), 'asOf': asOf, 'p': p}, open('out/in.json', 'w'), separators=(',', ':'))
+    json.dump({'v': 1, 'gold': G, 'bench': {'nifty': SYM.get('NIFTYBEES')}, 'made': dt.datetime.utcnow().strftime('%Y-%m-%dT%H:%MZ'), 'asOf': asOf, 'p': p}, open('out/in.json', 'w'), separators=(',', ':'))
     print('size', os.path.getsize('out/in.json'))
     try: sbi_ttbr()
     except Exception as e: print('SBI rates failed:', e)

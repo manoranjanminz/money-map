@@ -10,6 +10,7 @@
 const GRO = (() => {
   const I = typeof IMP !== 'undefined' ? IMP : require('./invimport.js');
   const ymd = d => +String(d).slice(0, 10).replace(/-/g, '');
+  const days = (a, b) => Math.max(1, Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5));
   const iso = n => { const s = String(n); return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`; };
 
   // series: ascending [[YYYYMMDD, price]]. Price on day d: the last one on or before d; before the first, the first.
@@ -119,9 +120,11 @@ const GRO = (() => {
       if(!k){
         // added by hand: from the day it was bought (or the date of its value). Gold follows the gold price.
         const from = h.bought || (h.asOf && h.asOf < today ? h.asOf : today), gs = h.cls === 'gold' && px.gold && px.gold.length ? px.gold : null;
-        extra.push({fixed: true, from, value: h.value, cost: h.invested, gold: gs ? h.value / gs[gs.length - 1][1] : 0}); continue;
+        // EPF builds up month by month: from the start date to the date of its balance, both lines rise in a straight line
+        const ramp = h.cls === 'epf' && h.bought && h.asOf && h.asOf > h.bought ? {a: h.bought, b: h.asOf} : null;
+        extra.push({fixed: true, cls: h.cls, from, ramp, value: h.value, cost: h.invested, gold: gs ? h.value / gs[gs.length - 1][1] : 0}); continue;
       }
-      const g = group[k] || (group[k] = {qty: 0, cost: 0, name: h.name}); g.qty += h.qty; g.cost += h.invested;
+      const g = group[k] || (group[k] = {qty: 0, cost: 0, name: h.name, cls: h.cls}); g.qty += h.qty; g.cost += h.invested;
     }
     for(const k in group){
       const r = known[k] || [0, 0], dq = group[k].qty - r[0], dc = group[k].cost - r[1];
@@ -131,22 +134,27 @@ const GRO = (() => {
       else if(!from){
         // bought outside the order histories: from the first day the price reached your average cost
         const avg = dc / dq; from = fallback;
-        if(avg > 0) for(const d of past){ const p = adjusted(k, d); if(p != null && p >= avg){ from = d; break; } }
+        // walk the price history itself (not the chart's dates), so the date doesn't depend on the range shown
+        const ser = (k.startsWith('F:') || k.startsWith('I:')) ? fundIsin[k] && pmf[fundIsin[k]] : pin[k];
+        if(avg > 0 && ser) for(const [dk] of ser){ const d = iso(dk); if(d >= today) break; const p = adjusted(k, d); if(p != null && p >= avg){ from = d; break; } }
         estimated.push(group[k].name);
       }
-      extra.push({key: k, from, qty: dq, cost: dc});
+      extra.push({key: k, from, qty: dq, cost: dc, cls: group[k].cls});
     }
     for(const k in known) if(!group[k]) extra.push({key: k, from: lastTrade[k] || fallback, qty: -known[k][0], cost: -known[k][1]});
 
     // 4. US: month-end values are exact from the statements; in between, your trades on their days plus the
     //    month's market move spread evenly. Before the first statement, at cost.
-    const anchors = Object.values(src.usHist || {}).filter(m => m.asOf < today).map(m => [m.asOf, m.totalUsd]).sort((a, b) => a[0].localeCompare(b[0]));
+    // uninvested cash counts in value and in invested alike, so it adds no gain
+    const anchors = Object.values(src.usHist || {}).filter(m => m.asOf < today).map(m => [m.asOf, m.totalUsd + (m.cash || 0), m.cash || 0]).sort((a, b) => a[0].localeCompare(b[0]));
+    const cashNow = holdings.filter(h => h.cls === 'us_cash').reduce((s, h) => s + (h.valueUsd || 0), 0);
     const usNow = holdings.filter(h => h.src === 'us').reduce((s, h) => s + (h.valueUsd || 0), 0);
     // the statements' dollar cost and the replayed trades can differ a little; spread that from the first US trade
     // so the invested line doesn't step on the last day
     const uLast = sU[sU.length - 1], usFirst = uT.reduce((a, t) => !a || t.date < a ? t.date : a, '');
-    const usAdj = usFirst ? holdings.filter(h => h.src === 'us').reduce((s, h) => s + h.invested, 0) - Object.values(uLast).reduce((s, v) => s + v[1], 0) : 0;
-    if(usNow > 0) anchors.push([today, usNow]);
+    const usAdj = usFirst ? holdings.filter(h => h.src === 'us' && h.cls !== 'us_cash').reduce((s, h) => s + h.invested, 0) - Object.values(uLast).reduce((s, v) => s + v[1], 0) : 0;
+    if(usNow > 0) anchors.push([today, usNow, cashNow]);
+    const cashOn = d => { let c = 0; for(const a of anchors) if(a[0] <= d) c = a[2]; return c; };
     const flow = (a, b) => uT.reduce((s, t) => t.date > a && t.date <= b ? s + (t.side === 'buy' ? t.amount : -t.amount) : s, 0);
     const usUsd = d => {
       if(!anchors.length || d < anchors[0][0]) return flow('0000', d);
@@ -161,14 +169,51 @@ const GRO = (() => {
       const H = Object.assign({}, sS[i], sM[i]); let value = 0, invested = 0;
       const add = (k, q, c) => { const p = priceOf(k, d); invested += c; value += p != null ? q * p : c; };
       for(const k in H) add(k, H[k][0], H[k][1]);
-      for(const e of extra) if(e.from <= d){ if(e.fixed){ value += e.gold ? e.gold * priceOn(px.gold, d) : e.value; invested += e.cost; } else add(e.key, e.qty, e.cost); }
+      for(const e of extra) if(e.from <= d){
+        if(e.fixed){ const f = e.ramp && d < e.ramp.b ? days(e.ramp.a, d) / days(e.ramp.a, e.ramp.b) : 1; value += (e.gold ? e.gold * priceOn(px.gold, d) : e.value) * f; invested += e.cost * f; }
+        else add(e.key, e.qty, e.cost);
+      }
       for(const k in sU[i]) invested += sU[i][k][1];
       if(usFirst && d >= usFirst) invested += usAdj;
+      invested += cashOn(d) * I.fxFor(d);
       value += Math.max(0, usUsd(d)) * I.fxFor(d);
       return {date: d, value: Math.max(0, Math.round(value)), invested: Math.max(0, Math.round(invested))};
     });
     out.push({date: today, value: Math.round(holdings.reduce((s, h) => s + h.value, 0)), invested: Math.round(holdings.reduce((s, h) => s + h.invested, 0))});
-    return {points: out, estimated};
+
+    // 6. money in and out, for the yearly return (XIRR) and the Nifty 50 comparison. Money in is negative.
+    // A sale whose purchase isn't in the history counts only for the part that is, so it can't look like free money.
+    const flows = [], clsOf = {};
+    for(const h of holdings) if(h.isin) clsOf[h.isin] = h.cls;
+    for(const k in group) clsOf[k] = group[k].cls;
+    const usCls = {}; for(const h of holdings) if(h.src === 'us' && h.symbol) usCls[h.symbol] = h.cls;
+    const salesS = I.simulate(gS, events).sales, salesM = I.simulate(gM.map(t => ({...t, isin: 'F:' + t.name})), []).sales;
+    const salesU = I.simulate(uT.map(t => ({...t, isin: 'U:' + t.symbol})), []).sales;
+    const stockCls = isin => clsOf[isin] || (String(isin).startsWith('INF') ? 'in_etf' : 'in_stock');
+    for(const t of gS) if(t.side === 'buy') flows.push({date: t.date, amt: -t.amount, cls: stockCls(t.isin)});
+    for(const s of salesS) flows.push({date: s.date, amt: s.proceeds * (1 - s.missing / s.qty), cls: stockCls(s.key)});
+    for(const t of gM) if(t.side === 'buy') flows.push({date: t.date, amt: -t.amount, cls: 'mf'});
+    for(const s of salesM) flows.push({date: s.date, amt: s.proceeds * (1 - s.missing / s.qty), cls: 'mf'});
+    for(const t of uT) if(t.side === 'buy') flows.push({date: t.date, amt: -t.amount * I.fxFor(t.date), cls: usCls[t.symbol] || 'us_stock'});
+    for(const s of salesU) flows.push({date: s.date, amt: s.proceeds * (1 - s.missing / s.qty) * I.fxFor(s.date), cls: usCls[s.key.slice(2)] || 'us_stock'});
+    for(const e of extra){
+      if(e.fixed){
+        if(e.ramp){ const n = Math.max(1, Math.round(days(e.ramp.a, e.ramp.b) / 30)); for(let j = 0; j < n; j++){ const x = new Date(e.ramp.a + 'T00:00:00Z'); x.setUTCMonth(x.getUTCMonth() + j); flows.push({date: x.toISOString().slice(0, 10), amt: -e.cost / n, cls: e.cls}); } }
+        else flows.push({date: e.from, amt: -e.cost, cls: e.cls});
+      } else if(e.cost) flows.push({date: e.from, amt: -e.cost, cls: e.cls || clsOf[e.key] || 'in_stock'});
+    }
+    if(usAdj && usFirst) flows.push({date: usFirst, amt: -usAdj, cls: 'us_stock'});
+    flows.sort((a, b) => a.date.localeCompare(b.date));
+    // Nifty 50: the same money, on the same days, into Nifty BeES
+    if(px.bench && px.bench.length){
+      let units = 0, j = 0; const bp = d => priceOn(px.bench, d);
+      for(const p of out){
+        while(j < flows.length && flows[j].date <= p.date){ const f = flows[j++], q = bp(f.date); if(q > 0) units = Math.max(0, units - f.amt / q); }
+        const cash = cashOn(p.date) * I.fxFor(p.date);
+        p.bench = Math.round(units * bp(p.date) + (p.date === today ? holdings.filter(h => h.cls === 'us_cash').reduce((s, h) => s + h.value, 0) : cash));
+      }
+    }
+    return {points: out, estimated, flows};
   }
 
   // Earliest date anything was held (for the "All" range).

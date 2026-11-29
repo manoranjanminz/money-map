@@ -266,7 +266,18 @@ const IMP = (() => {
     // "Class A/C" only matters when two holdings would otherwise share a name (e.g. Alphabet)
     const base = {}; holdings.forEach(h => { h.name = cleanUsName(h.nameRaw); base[h.name] = (base[h.name] || 0) + 1; });
     holdings.forEach(h => { const c = h.nameRaw.match(/\bCL(?:ASS)? ([A-C])\b/i); if(base[h.name] > 1 && c) h.name += ` (Class ${c[1].toUpperCase()})`; });
-    return {asOf, holdings, totalUsd: holdings.reduce((s, h) => s + h.valueUsd, 0)};
+    // for Schedule FA: uninvested cash, dividends and US tax withheld, and the broker's account number
+    let cash = 0, account = '', inInc = false; const div = [];
+    for(const s of T){
+      const c = s.match(/^\*?Cash USD\b.*?\$([\d,]+\.\d+)/); if(c && !cash) cash = num(c[1]);
+      const a = s.match(/Account No:?\s*(\d{5,})/); if(a && !account) account = a[1];
+      if(/^Income\b/i.test(s)){ inInc = true; continue; }
+      if(/^(Holdings|Fees|Transaction|Deposit|Trade Activity)/i.test(s)){ inInc = false; continue; }
+      if(!inInc) continue;
+      const d = s.match(/^(\d{2}\/\d{2}\/\d{4})\s+(Dividends|Div\. Adj\(NRA Withheld\))\s+([A-Z][A-Z0-9.\-]{0,7})\s+.*?(-?)\$([\d,]+\.\d+)\s*$/);
+      if(d) div.push({date: usDay(d[1]), symbol: d[3], usd: (d[4] ? -1 : 1) * num(d[5]), kind: /Withheld/.test(d[2]) ? 'tax' : 'div'});
+    }
+    return {asOf, holdings, totalUsd: holdings.reduce((s, h) => s + h.valueUsd, 0), cash, div, account};
   }
 
   /* ---------- putting it together ---------- */
@@ -288,7 +299,7 @@ const IMP = (() => {
     events = events || CORP;
     const lots = {}, L = k => lots[k] || (lots[k] = []), held = k => L(k).reduce((s, l) => s + l.qty, 0);
     const steps = trades.map(t => ({d: t.date, o: 1, t})).concat(events.map(e => ({d: e.record, o: 0, e}))).sort((a, b) => a.d.localeCompare(b.d) || a.o - b.o);
-    const notes = {}, snaps = [], SD = snapDates || [];
+    const notes = {}, snaps = [], SD = snapDates || [], sales = [];
     const note = (k, s) => { (notes[k] = notes[k] || []).push(s); };
     const snap = () => { const o = {}; for(const k in lots){ let q = 0, c = 0; for(const l of lots[k]){ q += l.qty; c += l.cost; } if(q > 1e-9) o[k] = [q, c]; } snaps.push(o); };
     for(const st of steps){
@@ -296,8 +307,10 @@ const IMP = (() => {
       if(st.t){
         const t = st.t;
         if(t.side === 'buy'){ if(t.qty > 0) L(t.isin).push({date: t.date, qty: t.qty, cost: t.amount}); continue; }
-        let q = t.qty; const ls = L(t.isin);
-        while(q > 1e-9 && ls.length){ const l = ls[0], take = Math.min(q, l.qty); l.cost -= l.cost * take / l.qty; l.qty -= take; q -= take; if(l.qty <= 1e-9) ls.shift(); }
+        let q = t.qty; const ls = L(t.isin), used = [];
+        while(q > 1e-9 && ls.length){ const l = ls[0], take = Math.min(q, l.qty), c = l.cost * take / l.qty; used.push({date: l.date, qty: take, cost: c}); l.cost -= c; l.qty -= take; q -= take; if(l.qty <= 1e-9) ls.shift(); }
+        // what each sale used up, oldest first (for capital gains); qty not found in the history is 'missing'
+        sales.push({key: t.isin, date: t.date, qty: t.qty, proceeds: t.amount, lots: used, missing: q > 1e-9 ? q : 0, t});
         continue;
       }
       const e = st.e;
@@ -320,7 +333,7 @@ const IMP = (() => {
     }
     while(snaps.length < SD.length) snap();
     for(const k in lots) lots[k].sort((a, b) => a.date.localeCompare(b.date));
-    return {lots, notes, snaps};
+    return {lots, notes, snaps, sales};
   }
   // First in, first out means what you still hold is always your most recent purchases. So when older history is
   // missing (sells bigger than the purchases listed), take the newest purchases that add up to what you hold.
@@ -415,6 +428,11 @@ const IMP = (() => {
         H.push({id: 'i:' + key, key, src: 'us', name: u.name, cls: u.etf ? 'us_etf' : 'us_stock', account: 'INDmoney US', symbol: u.symbol, qty: u.qty, value: Math.round(u.valueUsd * fxNow * 100) / 100, invested: Math.round(invested * 100) / 100, costOk: true, note, asOf: src.us.asOf, valueUsd: u.valueUsd, costUsd: u.costUsd, fx: fxNow, fxCost: +fxCost.toFixed(4)});
       }
     }
+    if(src.us && src.us.cash > 0.5){
+      // money sitting uninvested in the US account: counted at what it is, so it adds no gain
+      const fx = fxFor(src.us.asOf), key = 'INDmoney US|CASH';
+      H.push({id: 'i:' + key, key, src: 'us', name: 'Cash in US account', cls: 'us_cash', account: 'INDmoney US', symbol: 'USD', qty: src.us.cash, value: Math.round(src.us.cash * fx * 100) / 100, invested: Math.round(src.us.cash * fx * 100) / 100, costOk: true, note: 'Uninvested dollars in your INDmoney US account.', asOf: src.us.asOf, valueUsd: src.us.cash, costUsd: src.us.cash, fx, fxCost: fx});
+    }
     return {holdings: H, issues};
   }
 
@@ -430,6 +448,7 @@ const IMP = (() => {
         if(!(px > 0) || (h.asOf && d < h.asOf)) return h;
         return {...h, stmtValue: h.stmtValue != null ? h.stmtValue : h.value, stmtAsOf: h.stmtAsOf || h.asOf, value: Math.round(h.qty * px * 100) / 100, price: px, asOf: d, priced: h.isin.startsWith('INF') && !/ETF|BEES/i.test(h.name) ? 'NAV' : 'close'};
       }
+      if(h.cls === 'us_cash'){ if(!fx) return h; const v = Math.round(h.valueUsd * fx.rate * 100) / 100; return {...h, value: v, invested: v, fx: fx.rate}; }
       if(h.src === 'us' && h.symbol && h.qty > 0 && (usP[h.symbol] || fx)){
         const q = usP[h.symbol], rate = fx ? fx.rate : h.fx, pxUsd = q ? q[0] : h.valueUsd / h.qty;
         if(!(pxUsd > 0)) return h;

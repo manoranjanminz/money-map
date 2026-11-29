@@ -336,7 +336,23 @@ td.desc{cursor:pointer}
 .ivrow .p{color:var(--text-2);font-size:13px;min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
 .conc{display:grid;grid-template-columns:1fr 120px 48px;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);font-size:14px}
 .conc:last-child{border-bottom:0}
-.conc .nm,.conc .meta{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conc .nm,.conc .meta{min-width:0;overflow-wrap:anywhere}
+@media (max-width:480px){.conc{grid-template-columns:1fr 70px 44px}}
+.taxtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:12px 0}
+.taxtile{background:var(--surface-2);border-radius:10px;padding:10px 12px}
+.taxtile .v{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+.taxtile .l{font-size:12.5px;color:var(--text-2)}
+.taxtile .n{font-size:12px;color:var(--muted);margin-top:2px}
+.taxtbl{width:100%;border-collapse:collapse;font-size:13px}
+.taxtbl th{text-align:right;font-size:11.5px;font-weight:600;color:var(--muted);padding:6px;border-bottom:1px solid var(--border);white-space:nowrap}
+.taxtbl th:first-child,.taxtbl td:first-child{text-align:left}
+.taxtbl td{padding:8px 6px;border-bottom:1px solid var(--border);text-align:right;font-variant-numeric:tabular-nums;vertical-align:top}
+.taxtbl td .s{display:block;font-size:11.5px;color:var(--muted);font-weight:400}
+.taxtbl tr.tot td{font-weight:700;border-bottom:0}
+.taxscroll{overflow-x:auto;margin:0 -4px;padding:0 4px}
+.taxtbl.wide{min-width:760px}
+.cgfix{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.cgfix input{width:120px;padding:5px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:13px}
 .conc .bar{margin-top:0;height:8px;position:relative}
 .conc .bar i{background:var(--accent)}
 .conc.over .bar i{background:var(--warn)}
@@ -609,7 +625,7 @@ td.desc{cursor:pointer}
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="flex:1;margin:0;min-width:120px">Growth</h2>
         <div class="seg" id="ivGrowSeg"><button data-gr="1w">1W</button><button data-gr="1m">1M</button><button data-gr="6m">6M</button><button data-gr="1y">1Y</button><button data-gr="all">All</button></div></div>
       <p class="sub" id="ivGrowSub" style="margin-top:6px"></p>
-      <div class="growleg"><span><i style="background:var(--c1)"></i>Value</span><span><i class="dash"></i>Invested</span></div>
+      <div class="growleg"><span><i style="background:var(--c1)"></i>Value</span><span><i class="dash"></i>Invested</span><span id="growLegB" class="hidden"><i style="background:var(--c2)"></i>Same money in Nifty 50</span></div>
       <div id="ivGrow" style="position:relative"></div>
       <div class="hint" id="ivGrowNote" style="margin-top:8px"></div>
     </div>
@@ -621,11 +637,16 @@ td.desc{cursor:pointer}
         <div id="ivAlloc"></div>
       </div>
       <div class="card">
-        <div style="display:flex;gap:10px;align-items:center"><h2 style="flex:1;margin:0;white-space:nowrap">Biggest positions</h2>
+        <div style="display:flex;gap:10px;align-items:center"><h2 style="flex:1;margin:0;white-space:nowrap">Biggest holdings</h2>
           <label class="hint" style="display:inline-flex;gap:6px;align-items:center;white-space:nowrap">Limit<span class="lbl"> per company</span> <select id="ivLimit" class="cat" style="max-width:none"></select></label></div>
         <p class="sub" id="ivConcSub" style="margin-top:6px"></p>
         <div id="ivConc"></div>
       </div>
+    </div>
+    <div class="card hidden" id="ivTaxCard" style="margin-bottom:14px">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="flex:1;margin:0;min-width:140px">🧾 Tax reports</h2>
+        <div class="seg" id="ivTaxSeg"><button data-tx="cg">Capital gains</button><button data-tx="fa">Schedule FA (US)</button></div></div>
+      <div id="ivTax" style="margin-top:10px"></div>
     </div>
     <div class="card" id="ivHoldCard" style="margin-bottom:14px"><div id="ivHold"></div></div>
     <div class="card" id="ivSrcCard">
@@ -1514,6 +1535,7 @@ const INV = (() => {
     {k: 'us_etf', n: 'US ETFs', e: '🌎', ccy: 'USD', single: false},
     {k: 'gold', n: 'Gold', e: '🪙', ccy: 'INR', single: false},
     {k: 'epf', n: 'EPF / PF', e: '🏛️', ccy: 'INR', single: false},
+    {k: 'us_cash', n: 'US cash', e: '💵', ccy: 'USD', single: false},
     {k: 'other', n: 'Other', e: '📁', ccy: 'INR', single: false},
   ];
   const CLASS = Object.fromEntries(CLASSES.map(c => [c.k, c]));
@@ -1570,7 +1592,8 @@ const INV = (() => {
     // gain only counts holdings whose full cost is known; the rest would make it look bigger than it is
     const K = H.filter(h => h.costOk), invested = K.reduce((s, h) => s + h.invested, 0), knownValue = K.reduce((s, h) => s + h.value, 0);
     const U = H.filter(h => !h.costOk);
-    const dates = H.map(h => h.asOf).filter(Boolean).sort();
+    // how fresh the prices are: market holdings only (EPF or gold added by hand are valued on their own schedule)
+    const dates = H.filter(h => h.src !== 'manual').map(h => h.asOf).filter(Boolean).sort();
     return {
       count: positions(H).length, value, invested, knownValue, gain: knownValue - invested, gainPct: invested > 0 ? (knownValue - invested) / invested : null,
       unknownCount: U.length, unknownValue: U.reduce((s, h) => s + h.value, 0),
@@ -1582,9 +1605,11 @@ const INV = (() => {
   }
 
   // Largest positions and which single companies are over your limit (default 15% of the portfolio).
+  const NOT_MARKET = new Set(['epf', 'gold', 'us_cash', 'other']);
   function concentration(holdings, limit = 0.15){
+    // shares and funds only: EPF, gold and cash can be big without being the risk this is about
     const P = positions(holdings), total = P.reduce((s, p) => s + p.value, 0);
-    const rows = P.map(p => ({...p, share: total > 0 ? p.value / total : 0, single: CLASS[p.cls].single}));
+    const rows = P.filter(p => !NOT_MARKET.has(p.cls)).map(p => ({...p, share: total > 0 ? p.value / total : 0, single: CLASS[p.cls].single}));
     rows.forEach(r => { r.over = r.single && r.share > limit; });
     const top5 = rows.slice(0, 5).reduce((s, r) => s + r.share, 0);
     return {rows, total, limit, over: rows.filter(r => r.over), top5, multiAccount: rows.filter(r => r.accounts.length > 1)};
@@ -1863,7 +1888,18 @@ const IMP = (() => {
     // "Class A/C" only matters when two holdings would otherwise share a name (e.g. Alphabet)
     const base = {}; holdings.forEach(h => { h.name = cleanUsName(h.nameRaw); base[h.name] = (base[h.name] || 0) + 1; });
     holdings.forEach(h => { const c = h.nameRaw.match(/\bCL(?:ASS)? ([A-C])\b/i); if(base[h.name] > 1 && c) h.name += ` (Class ${c[1].toUpperCase()})`; });
-    return {asOf, holdings, totalUsd: holdings.reduce((s, h) => s + h.valueUsd, 0)};
+    // for Schedule FA: uninvested cash, dividends and US tax withheld, and the broker's account number
+    let cash = 0, account = '', inInc = false; const div = [];
+    for(const s of T){
+      const c = s.match(/^\*?Cash USD\b.*?\$([\d,]+\.\d+)/); if(c && !cash) cash = num(c[1]);
+      const a = s.match(/Account No:?\s*(\d{5,})/); if(a && !account) account = a[1];
+      if(/^Income\b/i.test(s)){ inInc = true; continue; }
+      if(/^(Holdings|Fees|Transaction|Deposit|Trade Activity)/i.test(s)){ inInc = false; continue; }
+      if(!inInc) continue;
+      const d = s.match(/^(\d{2}\/\d{2}\/\d{4})\s+(Dividends|Div\. Adj\(NRA Withheld\))\s+([A-Z][A-Z0-9.\-]{0,7})\s+.*?(-?)\$([\d,]+\.\d+)\s*$/);
+      if(d) div.push({date: usDay(d[1]), symbol: d[3], usd: (d[4] ? -1 : 1) * num(d[5]), kind: /Withheld/.test(d[2]) ? 'tax' : 'div'});
+    }
+    return {asOf, holdings, totalUsd: holdings.reduce((s, h) => s + h.valueUsd, 0), cash, div, account};
   }
 
   /* ---------- putting it together ---------- */
@@ -1885,7 +1921,7 @@ const IMP = (() => {
     events = events || CORP;
     const lots = {}, L = k => lots[k] || (lots[k] = []), held = k => L(k).reduce((s, l) => s + l.qty, 0);
     const steps = trades.map(t => ({d: t.date, o: 1, t})).concat(events.map(e => ({d: e.record, o: 0, e}))).sort((a, b) => a.d.localeCompare(b.d) || a.o - b.o);
-    const notes = {}, snaps = [], SD = snapDates || [];
+    const notes = {}, snaps = [], SD = snapDates || [], sales = [];
     const note = (k, s) => { (notes[k] = notes[k] || []).push(s); };
     const snap = () => { const o = {}; for(const k in lots){ let q = 0, c = 0; for(const l of lots[k]){ q += l.qty; c += l.cost; } if(q > 1e-9) o[k] = [q, c]; } snaps.push(o); };
     for(const st of steps){
@@ -1893,8 +1929,10 @@ const IMP = (() => {
       if(st.t){
         const t = st.t;
         if(t.side === 'buy'){ if(t.qty > 0) L(t.isin).push({date: t.date, qty: t.qty, cost: t.amount}); continue; }
-        let q = t.qty; const ls = L(t.isin);
-        while(q > 1e-9 && ls.length){ const l = ls[0], take = Math.min(q, l.qty); l.cost -= l.cost * take / l.qty; l.qty -= take; q -= take; if(l.qty <= 1e-9) ls.shift(); }
+        let q = t.qty; const ls = L(t.isin), used = [];
+        while(q > 1e-9 && ls.length){ const l = ls[0], take = Math.min(q, l.qty), c = l.cost * take / l.qty; used.push({date: l.date, qty: take, cost: c}); l.cost -= c; l.qty -= take; q -= take; if(l.qty <= 1e-9) ls.shift(); }
+        // what each sale used up, oldest first (for capital gains); qty not found in the history is 'missing'
+        sales.push({key: t.isin, date: t.date, qty: t.qty, proceeds: t.amount, lots: used, missing: q > 1e-9 ? q : 0, t});
         continue;
       }
       const e = st.e;
@@ -1917,7 +1955,7 @@ const IMP = (() => {
     }
     while(snaps.length < SD.length) snap();
     for(const k in lots) lots[k].sort((a, b) => a.date.localeCompare(b.date));
-    return {lots, notes, snaps};
+    return {lots, notes, snaps, sales};
   }
   // First in, first out means what you still hold is always your most recent purchases. So when older history is
   // missing (sells bigger than the purchases listed), take the newest purchases that add up to what you hold.
@@ -2012,6 +2050,11 @@ const IMP = (() => {
         H.push({id: 'i:' + key, key, src: 'us', name: u.name, cls: u.etf ? 'us_etf' : 'us_stock', account: 'INDmoney US', symbol: u.symbol, qty: u.qty, value: Math.round(u.valueUsd * fxNow * 100) / 100, invested: Math.round(invested * 100) / 100, costOk: true, note, asOf: src.us.asOf, valueUsd: u.valueUsd, costUsd: u.costUsd, fx: fxNow, fxCost: +fxCost.toFixed(4)});
       }
     }
+    if(src.us && src.us.cash > 0.5){
+      // money sitting uninvested in the US account: counted at what it is, so it adds no gain
+      const fx = fxFor(src.us.asOf), key = 'INDmoney US|CASH';
+      H.push({id: 'i:' + key, key, src: 'us', name: 'Cash in US account', cls: 'us_cash', account: 'INDmoney US', symbol: 'USD', qty: src.us.cash, value: Math.round(src.us.cash * fx * 100) / 100, invested: Math.round(src.us.cash * fx * 100) / 100, costOk: true, note: 'Uninvested dollars in your INDmoney US account.', asOf: src.us.asOf, valueUsd: src.us.cash, costUsd: src.us.cash, fx, fxCost: fx});
+    }
     return {holdings: H, issues};
   }
 
@@ -2027,6 +2070,7 @@ const IMP = (() => {
         if(!(px > 0) || (h.asOf && d < h.asOf)) return h;
         return {...h, stmtValue: h.stmtValue != null ? h.stmtValue : h.value, stmtAsOf: h.stmtAsOf || h.asOf, value: Math.round(h.qty * px * 100) / 100, price: px, asOf: d, priced: h.isin.startsWith('INF') && !/ETF|BEES/i.test(h.name) ? 'NAV' : 'close'};
       }
+      if(h.cls === 'us_cash'){ if(!fx) return h; const v = Math.round(h.valueUsd * fx.rate * 100) / 100; return {...h, value: v, invested: v, fx: fx.rate}; }
       if(h.src === 'us' && h.symbol && h.qty > 0 && (usP[h.symbol] || fx)){
         const q = usP[h.symbol], rate = fx ? fx.rate : h.fx, pxUsd = q ? q[0] : h.valueUsd / h.qty;
         if(!(pxUsd > 0)) return h;
@@ -2053,6 +2097,7 @@ if(typeof module !== 'undefined') module.exports = IMP;
 const GRO = (() => {
   const I = typeof IMP !== 'undefined' ? IMP : require('./invimport.js');
   const ymd = d => +String(d).slice(0, 10).replace(/-/g, '');
+  const days = (a, b) => Math.max(1, Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5));
   const iso = n => { const s = String(n); return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`; };
 
   // series: ascending [[YYYYMMDD, price]]. Price on day d: the last one on or before d; before the first, the first.
@@ -2162,9 +2207,11 @@ const GRO = (() => {
       if(!k){
         // added by hand: from the day it was bought (or the date of its value). Gold follows the gold price.
         const from = h.bought || (h.asOf && h.asOf < today ? h.asOf : today), gs = h.cls === 'gold' && px.gold && px.gold.length ? px.gold : null;
-        extra.push({fixed: true, from, value: h.value, cost: h.invested, gold: gs ? h.value / gs[gs.length - 1][1] : 0}); continue;
+        // EPF builds up month by month: from the start date to the date of its balance, both lines rise in a straight line
+        const ramp = h.cls === 'epf' && h.bought && h.asOf && h.asOf > h.bought ? {a: h.bought, b: h.asOf} : null;
+        extra.push({fixed: true, cls: h.cls, from, ramp, value: h.value, cost: h.invested, gold: gs ? h.value / gs[gs.length - 1][1] : 0}); continue;
       }
-      const g = group[k] || (group[k] = {qty: 0, cost: 0, name: h.name}); g.qty += h.qty; g.cost += h.invested;
+      const g = group[k] || (group[k] = {qty: 0, cost: 0, name: h.name, cls: h.cls}); g.qty += h.qty; g.cost += h.invested;
     }
     for(const k in group){
       const r = known[k] || [0, 0], dq = group[k].qty - r[0], dc = group[k].cost - r[1];
@@ -2174,22 +2221,27 @@ const GRO = (() => {
       else if(!from){
         // bought outside the order histories: from the first day the price reached your average cost
         const avg = dc / dq; from = fallback;
-        if(avg > 0) for(const d of past){ const p = adjusted(k, d); if(p != null && p >= avg){ from = d; break; } }
+        // walk the price history itself (not the chart's dates), so the date doesn't depend on the range shown
+        const ser = (k.startsWith('F:') || k.startsWith('I:')) ? fundIsin[k] && pmf[fundIsin[k]] : pin[k];
+        if(avg > 0 && ser) for(const [dk] of ser){ const d = iso(dk); if(d >= today) break; const p = adjusted(k, d); if(p != null && p >= avg){ from = d; break; } }
         estimated.push(group[k].name);
       }
-      extra.push({key: k, from, qty: dq, cost: dc});
+      extra.push({key: k, from, qty: dq, cost: dc, cls: group[k].cls});
     }
     for(const k in known) if(!group[k]) extra.push({key: k, from: lastTrade[k] || fallback, qty: -known[k][0], cost: -known[k][1]});
 
     // 4. US: month-end values are exact from the statements; in between, your trades on their days plus the
     //    month's market move spread evenly. Before the first statement, at cost.
-    const anchors = Object.values(src.usHist || {}).filter(m => m.asOf < today).map(m => [m.asOf, m.totalUsd]).sort((a, b) => a[0].localeCompare(b[0]));
+    // uninvested cash counts in value and in invested alike, so it adds no gain
+    const anchors = Object.values(src.usHist || {}).filter(m => m.asOf < today).map(m => [m.asOf, m.totalUsd + (m.cash || 0), m.cash || 0]).sort((a, b) => a[0].localeCompare(b[0]));
+    const cashNow = holdings.filter(h => h.cls === 'us_cash').reduce((s, h) => s + (h.valueUsd || 0), 0);
     const usNow = holdings.filter(h => h.src === 'us').reduce((s, h) => s + (h.valueUsd || 0), 0);
     // the statements' dollar cost and the replayed trades can differ a little; spread that from the first US trade
     // so the invested line doesn't step on the last day
     const uLast = sU[sU.length - 1], usFirst = uT.reduce((a, t) => !a || t.date < a ? t.date : a, '');
-    const usAdj = usFirst ? holdings.filter(h => h.src === 'us').reduce((s, h) => s + h.invested, 0) - Object.values(uLast).reduce((s, v) => s + v[1], 0) : 0;
-    if(usNow > 0) anchors.push([today, usNow]);
+    const usAdj = usFirst ? holdings.filter(h => h.src === 'us' && h.cls !== 'us_cash').reduce((s, h) => s + h.invested, 0) - Object.values(uLast).reduce((s, v) => s + v[1], 0) : 0;
+    if(usNow > 0) anchors.push([today, usNow, cashNow]);
+    const cashOn = d => { let c = 0; for(const a of anchors) if(a[0] <= d) c = a[2]; return c; };
     const flow = (a, b) => uT.reduce((s, t) => t.date > a && t.date <= b ? s + (t.side === 'buy' ? t.amount : -t.amount) : s, 0);
     const usUsd = d => {
       if(!anchors.length || d < anchors[0][0]) return flow('0000', d);
@@ -2204,14 +2256,51 @@ const GRO = (() => {
       const H = Object.assign({}, sS[i], sM[i]); let value = 0, invested = 0;
       const add = (k, q, c) => { const p = priceOf(k, d); invested += c; value += p != null ? q * p : c; };
       for(const k in H) add(k, H[k][0], H[k][1]);
-      for(const e of extra) if(e.from <= d){ if(e.fixed){ value += e.gold ? e.gold * priceOn(px.gold, d) : e.value; invested += e.cost; } else add(e.key, e.qty, e.cost); }
+      for(const e of extra) if(e.from <= d){
+        if(e.fixed){ const f = e.ramp && d < e.ramp.b ? days(e.ramp.a, d) / days(e.ramp.a, e.ramp.b) : 1; value += (e.gold ? e.gold * priceOn(px.gold, d) : e.value) * f; invested += e.cost * f; }
+        else add(e.key, e.qty, e.cost);
+      }
       for(const k in sU[i]) invested += sU[i][k][1];
       if(usFirst && d >= usFirst) invested += usAdj;
+      invested += cashOn(d) * I.fxFor(d);
       value += Math.max(0, usUsd(d)) * I.fxFor(d);
       return {date: d, value: Math.max(0, Math.round(value)), invested: Math.max(0, Math.round(invested))};
     });
     out.push({date: today, value: Math.round(holdings.reduce((s, h) => s + h.value, 0)), invested: Math.round(holdings.reduce((s, h) => s + h.invested, 0))});
-    return {points: out, estimated};
+
+    // 6. money in and out, for the yearly return (XIRR) and the Nifty 50 comparison. Money in is negative.
+    // A sale whose purchase isn't in the history counts only for the part that is, so it can't look like free money.
+    const flows = [], clsOf = {};
+    for(const h of holdings) if(h.isin) clsOf[h.isin] = h.cls;
+    for(const k in group) clsOf[k] = group[k].cls;
+    const usCls = {}; for(const h of holdings) if(h.src === 'us' && h.symbol) usCls[h.symbol] = h.cls;
+    const salesS = I.simulate(gS, events).sales, salesM = I.simulate(gM.map(t => ({...t, isin: 'F:' + t.name})), []).sales;
+    const salesU = I.simulate(uT.map(t => ({...t, isin: 'U:' + t.symbol})), []).sales;
+    const stockCls = isin => clsOf[isin] || (String(isin).startsWith('INF') ? 'in_etf' : 'in_stock');
+    for(const t of gS) if(t.side === 'buy') flows.push({date: t.date, amt: -t.amount, cls: stockCls(t.isin)});
+    for(const s of salesS) flows.push({date: s.date, amt: s.proceeds * (1 - s.missing / s.qty), cls: stockCls(s.key)});
+    for(const t of gM) if(t.side === 'buy') flows.push({date: t.date, amt: -t.amount, cls: 'mf'});
+    for(const s of salesM) flows.push({date: s.date, amt: s.proceeds * (1 - s.missing / s.qty), cls: 'mf'});
+    for(const t of uT) if(t.side === 'buy') flows.push({date: t.date, amt: -t.amount * I.fxFor(t.date), cls: usCls[t.symbol] || 'us_stock'});
+    for(const s of salesU) flows.push({date: s.date, amt: s.proceeds * (1 - s.missing / s.qty) * I.fxFor(s.date), cls: usCls[s.key.slice(2)] || 'us_stock'});
+    for(const e of extra){
+      if(e.fixed){
+        if(e.ramp){ const n = Math.max(1, Math.round(days(e.ramp.a, e.ramp.b) / 30)); for(let j = 0; j < n; j++){ const x = new Date(e.ramp.a + 'T00:00:00Z'); x.setUTCMonth(x.getUTCMonth() + j); flows.push({date: x.toISOString().slice(0, 10), amt: -e.cost / n, cls: e.cls}); } }
+        else flows.push({date: e.from, amt: -e.cost, cls: e.cls});
+      } else if(e.cost) flows.push({date: e.from, amt: -e.cost, cls: e.cls || clsOf[e.key] || 'in_stock'});
+    }
+    if(usAdj && usFirst) flows.push({date: usFirst, amt: -usAdj, cls: 'us_stock'});
+    flows.sort((a, b) => a.date.localeCompare(b.date));
+    // Nifty 50: the same money, on the same days, into Nifty BeES
+    if(px.bench && px.bench.length){
+      let units = 0, j = 0; const bp = d => priceOn(px.bench, d);
+      for(const p of out){
+        while(j < flows.length && flows[j].date <= p.date){ const f = flows[j++], q = bp(f.date); if(q > 0) units = Math.max(0, units - f.amt / q); }
+        const cash = cashOn(p.date) * I.fxFor(p.date);
+        p.bench = Math.round(units * bp(p.date) + (p.date === today ? holdings.filter(h => h.cls === 'us_cash').reduce((s, h) => s + h.value, 0) : cash));
+      }
+    }
+    return {points: out, estimated, flows};
   }
 
   // Earliest date anything was held (for the "All" range).
@@ -2227,6 +2316,183 @@ const GRO = (() => {
   return {priceOn, priceBetween, datesFor, series, isinSwitches, snapRatio, firstDate, fromMfapi, ymd, iso};
 })();
 if(typeof module !== 'undefined') module.exports = GRO;
+/* ===== Money Map investments: tax reports (pure functions, no DOM) =====
+   - Schedule FA (foreign assets) for the US account, per calendar year, from the monthly statements and the trades
+     report. Rupee values use SBI's telegraphic-transfer buying rate (TTBR) on the date each figure belongs to.
+   - Capital gains for an Indian financial year (April to March) from the order histories, first in first out,
+     split into short and long term with the rules for each kind of investment.
+   These are worksheets to fill the return from, not a filed return: check them against your broker's tax report. */
+const TAX = (() => {
+  const I = typeof IMP !== 'undefined' ? IMP : require('./invimport.js');
+  const days = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+  const addMonths = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCMonth(x.getUTCMonth() + n); return x.toISOString().slice(0, 10); };
+
+  // SBI TTBR on a date: that day's rate, or the last one published before it (weekends, holidays). rates: {date: rate}
+  function ttbr(rates, d){
+    if(rates){
+      const x = new Date(d + 'T00:00:00Z');
+      for(let i = 0; i < 10; i++){ const k = x.toISOString().slice(0, 10); if(rates[k] > 0) return {rate: rates[k], date: k, sbi: true}; x.setUTCDate(x.getUTCDate() - 1); }
+    }
+    return {rate: I.fxFor(d), date: d, sbi: false};   // fallback: monthly average, flagged
+  }
+
+  /* ---------- Schedule FA ---------- */
+  // src.usHist: {YYYY-MM: {asOf, totalUsd, cash, account, div: [{date, symbol, usd, kind}], h: [{symbol, name, qty, valueUsd}]}}
+  // src.usTrades.trades: [{symbol, side, qty, amount (USD), date}]
+  function scheduleFA(src, rates, year){
+    const Y = String(year), start = Y + '-01-01', end = Y + '-12-31';
+    const months = Object.values(src.usHist || {}).sort((a, b) => a.asOf.localeCompare(b.asOf));
+    const inYear = months.filter(m => m.asOf >= start && m.asOf <= end);
+    const trades = ((src.usTrades && src.usTrades.trades) || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+    const names = {}; for(const m of months) for(const h of m.h || []) if(h.name) names[h.symbol] = h.name;
+    for(const h of (src.us && src.us.holdings) || []) names[h.symbol] = names[h.symbol] || h.name;
+    // lots held at some point in the year: what was left at the start (oldest sold first) plus that year's purchases
+    const before = I.simulate(trades.filter(t => t.date < start).map(t => ({...t, isin: t.symbol})), []).lots;
+    const syms = new Set();
+    for(const m of inYear) for(const h of m.h || []) syms.add(h.symbol);
+    for(const t of trades) if(t.date >= start && t.date <= end) syms.add(t.symbol);
+    for(const k in before) if(before[k].some(l => l.qty > 1e-9)) syms.add(k);
+    const rows = [];
+    for(const sym of [...syms].sort()){
+      const lots = (before[sym] || []).filter(l => l.qty > 1e-9).map(l => ({date: l.date, usd: l.cost}))
+        .concat(trades.filter(t => t.symbol === sym && t.side === 'buy' && t.date >= start && t.date <= end).map(t => ({date: t.date, usd: t.amount})));
+      let initUsd = 0, initInr = 0, first = '';
+      for(const l of lots){ initUsd += l.usd; initInr += l.usd * ttbr(rates, l.date).rate; if(!first || l.date < first) first = l.date; }
+      // peak: the highest month-end value in the year, or the value right after a purchase if higher
+      let peak = {usd: 0, inr: 0, date: ''};
+      const consider = (d, usd) => { const r = ttbr(rates, d), inr = usd * r.rate; if(inr > peak.inr) peak = {usd, inr, date: d}; };
+      for(const m of inYear){ const h = (m.h || []).find(x => x.symbol === sym); if(h) consider(m.asOf, h.valueUsd); }
+      for(const t of trades) if(t.symbol === sym && t.side === 'buy' && t.date >= start && t.date <= end){
+        const before = months.filter(m => m.asOf < t.date).pop(), hb = before && (before.h || []).find(x => x.symbol === sym);
+        consider(t.date, (hb ? hb.qty : 0) * (t.amount / t.qty) + t.amount);
+      }
+      const dec = inYear.find(m => m.asOf === end), hc = dec && (dec.h || []).find(x => x.symbol === sym);
+      const rc = ttbr(rates, end), close = hc ? {usd: hc.valueUsd, inr: hc.valueUsd * rc.rate} : {usd: 0, inr: 0};
+      let divUsd = 0, divInr = 0, taxUsd = 0;
+      for(const m of inYear) for(const d of m.div || []) if(d.symbol === sym && d.date >= start && d.date <= end){
+        if(d.kind === 'div'){ divUsd += d.usd; divInr += d.usd * ttbr(rates, d.date).rate; } else taxUsd += -d.usd;
+      }
+      let saleUsd = 0, saleInr = 0;
+      for(const t of trades) if(t.symbol === sym && t.side === 'sell' && t.date >= start && t.date <= end){ saleUsd += t.amount; saleInr += t.amount * ttbr(rates, t.date).rate; }
+      rows.push({symbol: sym, name: names[sym] || sym, acquired: first, initial: {usd: initUsd, inr: initInr}, peak, closing: close,
+        dividends: {usd: divUsd, inr: divInr, withheldUsd: taxUsd}, sales: {usd: saleUsd, inr: saleInr}});
+    }
+    // the account itself (Table A2): whole account value, shares plus cash
+    let apeak = {usd: 0, inr: 0, date: ''};
+    for(const m of inYear){ const v = m.totalUsd + (m.cash || 0), inr = v * ttbr(rates, m.asOf).rate; if(inr > apeak.inr) apeak = {usd: v, inr, date: m.asOf}; }
+    const decM = inYear.find(m => m.asOf === end), aclose = decM ? decM.totalUsd + (decM.cash || 0) : 0;
+    const opened = (months.find(m => (m.h || []).length || m.cash > 0) || {}).asOf || (trades[0] || {}).date || '';
+    const account = (months.find(m => m.account) || {}).account || '';
+    const missing = [];
+    for(let mo = 1; mo <= 12; mo++){ const k = `${Y}-${String(mo).padStart(2, '0')}`; if(!(src.usHist || {})[k] && (!opened || k >= opened.slice(0, 7))) missing.push(k); }
+    return {year: +Y, rows, account: {broker: 'Alpaca Securities LLC', address: '12 E 49th Street, Floor 11, New York, NY', zip: '10017', country: 'United States of America', countryCode: '2', number: account, opened,
+      peak: apeak, closing: {usd: aclose, inr: aclose * ttbr(rates, end).rate}}, missing, closingRate: ttbr(rates, end), complete: !!decM};
+  }
+
+  /* ---------- capital gains ---------- */
+  const FY = d => { const y = +d.slice(0, 4), m = +d.slice(5, 7); return m >= 4 ? y : y - 1; };   // FY starting year
+  const fyLabel = y => `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
+  // Funds: debt funds bought after 1 Apr 2023 are taxed at your slab whatever the holding period; funds investing
+  // abroad (S&P 500, Nasdaq, global) are long-term after 24 months at 12.5% with no exemption; the rest are equity.
+  function fundKind(name){
+    const n = String(name).toLowerCase();
+    if(/s&p|s & p|nasdaq|global|international|world|us equity|overseas|feeder|fof|fund of fund/.test(n)) return 'foreign';
+    if(/liquid|overnight|ultra short|money market|debt|bond|gilt|duration|corporate|credit|banking (and|&) psu|floater|treasury|income/.test(n)) return 'debt';
+    return 'equity';
+  }
+  // the rate and the long-term line for each kind, by sale date (rates changed on 23 Jul 2024)
+  function rules(kind, sold){
+    const newR = sold >= '2024-07-23';
+    if(kind === 'equity') return {ltMonths: 12, st: newR ? 0.20 : 0.15, lt: newR ? 0.125 : 0.10, exempt: true, sec: ['111A', '112A']};
+    if(kind === 'foreign' || kind === 'us') return {ltMonths: 24, st: 'slab', lt: newR ? 0.125 : 0.20, exempt: false, sec: ['slab', '112']};
+    return {ltMonths: 0, st: 'slab', lt: 'slab', exempt: false, sec: ['slab', 'slab']};   // debt funds bought from Apr 2023
+  }
+  // one row per sale; each lot it used up is long- or short-term on its own
+  // ovr: {'key|date': {cost (₹), date}} for the part of a sale whose purchase isn't in the history
+  function gainsFromSales(sales, kind, nameOf, fxOf, ovr){
+    const out = [];
+    for(const s0 of sales){
+      const o = ovr && ovr[s0.key + '|' + s0.date], s = o && s0.missing > 1e-6 ? {...s0, lots: s0.lots.concat([{date: o.date, qty: s0.missing, cost: o.cost, inr: true}]), missing: 0, entered: true} : s0;
+      const k = typeof kind === 'function' ? kind(s) : kind, r = rules(k, s.date), soldQty = s.qty;
+      let st = {qty: 0, cost: 0, proceeds: 0}, lt = {qty: 0, cost: 0, proceeds: 0};
+      const sellFx = fxOf ? fxOf(s.date) : 1;
+      for(const l of s.lots){
+        // debt funds bought before April 2023 keep the old rule: long-term after 24 months at 12.5%
+        const months = k === 'debt' && l.date < '2023-04-01' ? 24 : r.ltMonths;
+        const isLt = months > 0 && addMonths(l.date, months) < s.date;
+        const b = isLt ? lt : st, share = l.qty / soldQty;
+        b.qty += l.qty; b.cost += l.cost * (fxOf && !l.inr ? fxOf(l.date) : 1); b.proceeds += s.proceeds * share * sellFx;
+        if(isLt && k === 'debt') b.oldDebt = true;
+      }
+      const mp = s.proceeds * s.missing / soldQty * sellFx, missing = s.missing > 1e-6 && mp >= 10 ? {qty: s.missing, proceeds: mp} : null;   // crumbs under ₹10 are rounding
+      out.push({date: s.date, key: s.key, qty: soldQty, name: nameOf(s), kind: k, st, lt, missing, entered: !!s.entered, rule: r});
+    }
+    return out;
+  }
+  // src: imported sources; rates: SBI TTBR for US; fy: starting year (2026 = FY 2026-27)
+  function capitalGains(src, rates, fy, ovr){
+    const inFy = d => FY(d) === fy;
+    const gS = (src.gStocks && src.gStocks.trades) || [], gM = (src.gMF && src.gMF.trades) || [], uT = (src.usTrades && src.usTrades.trades) || [];
+    const nm = {}; for(const t of gS) nm[t.isin] = t.name;
+    const sS = I.simulate(gS, I.CORP).sales.filter(s => inFy(s.date));
+    const sM = I.simulate(gM.map(t => ({...t, isin: t.name})), []).sales.filter(s => inFy(s.date));
+    const sU = I.simulate(uT.map(t => ({...t, isin: t.symbol})), []).sales.filter(s => inFy(s.date));
+    const fx = d => ttbr(rates, d).rate;
+    const rows = [].concat(
+      gainsFromSales(sS, 'equity', s => I.titleCase ? I.titleCase(nm[s.key] || s.key) : (nm[s.key] || s.key), null, ovr),
+      gainsFromSales(sM, s => fundKind(s.key), s => s.key.replace(/\s+(Direct|Regular)\b.*$/i, ''), null, ovr),
+      gainsFromSales(sU, 'us', s => s.key, fx, ovr)).sort((a, b) => a.date.localeCompare(b.date));
+    const tot = {eqST: 0, eqLT: 0, slabST: 0, otherLT: 0, missing: 0};
+    for(const r of rows){
+      const g = b => b.proceeds - b.cost;
+      if(r.kind === 'equity'){ tot.eqST += g(r.st); tot.eqLT += g(r.lt); }
+      else { tot.slabST += g(r.st); if(r.rule.lt === 'slab' && !r.lt.oldDebt) tot.slabST += g(r.lt); else tot.otherLT += g(r.lt); }
+      if(r.missing) tot.missing++;
+    }
+    const exemption = fy >= 2024 ? 125000 : 100000;
+    return {fy, label: fyLabel(fy), rows, totals: tot, exemption, exemptLeft: Math.max(0, exemption - Math.max(0, tot.eqLT))};
+  }
+  // Long-term gains you could book tax-free this year: equity lots held over a year, with today's price.
+  // holdings: today's holdings (with lots and value); returns lots by holding, best first.
+  function harvest(holdings, today, room){
+    const out = [];
+    for(const h of holdings){
+      if(!(h.qty > 0) || !h.value || !Array.isArray(h.lots) || !h.lots.length) continue;
+      const kind = h.cls === 'in_stock' || h.cls === 'in_etf' ? 'equity' : h.cls === 'mf' ? fundKind(h.name) : null;
+      if(kind !== 'equity') continue;
+      const px = h.value / h.qty, elss = /elss|tax saver/i.test(h.name); let qty = 0, cost = 0;
+      // over a year old (ELSS: out of its 3-year lock)
+      for(const l of h.lots) if(addMonths(l.date, elss ? 36 : 12) < today){ qty += l.qty; cost += l.cost; }
+      const gain = qty * px - cost;
+      if(gain > 100) out.push({name: h.name, account: h.account, qty, cost, value: qty * px, gain, unit: h.cls === 'mf' ? 'units' : 'shares'});
+    }
+    out.sort((a, b) => b.gain - a.gain);
+    let left = room; for(const o of out){ o.take = Math.max(0, Math.min(o.gain, left)); o.takeQty = o.gain > 0 ? o.qty * o.take / o.gain : 0; left -= o.take; }
+    return out;
+  }
+
+  /* ---------- annualised return (XIRR) ---------- */
+  // flows: [[date, amount]] (money in negative, money out positive), the last one being today's value
+  function xirr(flows){
+    flows = flows.filter(f => f[1] && isFinite(f[1])).sort((a, b) => a[0].localeCompare(b[0]));
+    if(flows.length < 2 || !flows.some(f => f[1] < 0) || !flows.some(f => f[1] > 0)) return null;
+    const t0 = flows[0][0], yrs = flows.map(f => days(t0, f[0]) / 365);
+    if(yrs[yrs.length - 1] < 30 / 365) return null;
+    const npv = r => flows.reduce((s, f, i) => s + f[1] / Math.pow(1 + r, yrs[i]), 0);
+    let lo = -0.99, hi = 10;
+    if(npv(lo) * npv(hi) > 0) return null;
+    for(let i = 0; i < 200; i++){ const m = (lo + hi) / 2; if(npv(lo) * npv(m) <= 0) hi = m; else lo = m; }
+    return (lo + hi) / 2;
+  }
+
+  // the financial years that have any sale, newest first, always including the current one
+  function saleYears(src, today){
+    const ds = [].concat(...['gStocks', 'gMF', 'usTrades'].map(k => ((src[k] && src[k].trades) || []).filter(t => t.side === 'sell').map(t => t.date)));
+    return [...new Set(ds.map(FY).concat([FY(today)]))].sort((a, b) => b - a);
+  }
+  return {ttbr, scheduleFA, capitalGains, harvest, fundKind, rules, xirr, FY, fyLabel, saleYears};
+})();
+if(typeof module !== 'undefined') module.exports = TAX;
 </script>
 <script>
 /* ===== Money Map: smart liquid money parking engine (pure functions, no DOM) =====
@@ -2557,7 +2823,7 @@ const money = v => fmt.format(Math.round(v));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const DEF_LIQ = () => ({amount: 200000, horizon: 'short', taxSlab: 0.30, regime: 'new', senior: false, ltcgExempt: true, riskMax: 'arbitrage', fundCat: 'liquid', custom: [], live: null});
-let S = {txns: [], rules: {}, reviewed: {}, overrides: {}, budgets: {}, monthStart: 1, year: 'all', month: 'all', cat: null, q: '', limit: 60, inv: {holdings: [], limit: 0.15, history: [], src: {}, ovr: {}, live: {in: {}, us: {}, fx: null, at: {}}}, liq: DEF_LIQ(), view: (() => { try{ const v = localStorage.getItem('mm.view'); return v === 'invest' || v === 'liquid' ? v : 'spend'; }catch(e){ return 'spend'; } })(), ivAl: 'cls', ivOpen: {}, ivGr: '1y'};
+let S = {txns: [], rules: {}, reviewed: {}, overrides: {}, budgets: {}, monthStart: 1, year: 'all', month: 'all', cat: null, q: '', limit: 60, inv: {holdings: [], limit: 0.15, history: [], src: {}, ovr: {}, cgOvr: {}, live: {in: {}, us: {}, fx: null, at: {}}}, liq: DEF_LIQ(), view: (() => { try{ const v = localStorage.getItem('mm.view'); return v === 'invest' || v === 'liquid' ? v : 'spend'; }catch(e){ return 'spend'; } })(), ivAl: 'cls', ivOpen: {}, ivGr: '1y', ivTx: 'cg', ivFy: null, ivFa: null};
 
 /* ---------- storage: IndexedDB (large, durable), with localStorage as fallback ---------- */
 const IDB = (() => {
@@ -3925,7 +4191,7 @@ const SRC_KINDS = {
 function invData(d){
   d = d && typeof d === 'object' ? d : {};
   return {holdings: Array.isArray(d.holdings) ? d.holdings.map(INV.clean) : [], limit: +d.limit > 0 && +d.limit < 1 ? +d.limit : 0.15, history: Array.isArray(d.history) ? d.history : [],
-    src: d.src && typeof d.src === 'object' ? d.src : {}, ovr: d.ovr && typeof d.ovr === 'object' ? d.ovr : {},
+    src: d.src && typeof d.src === 'object' ? d.src : {}, ovr: d.ovr && typeof d.ovr === 'object' ? d.ovr : {}, cgOvr: d.cgOvr && typeof d.cgOvr === 'object' ? d.cgOvr : {},
     live: d.live && typeof d.live === 'object' ? d.live : {in: {}, us: {}, fx: null, at: {}}};
 }
 // imported holdings are always rebuilt from the saved statements, so adding a newer file or fixing a cost updates everything consistently
@@ -3949,7 +4215,7 @@ function priceGold(h){
   const r = goldRate(h.purity); if(!r) return h;
   return {...h, value: Math.round(h.qty * r.rate), price: +r.rate.toFixed(2), asOf: isoDay(new Date()), priced: r.live ? 'live' : 'IBJA'};
 }
-const IV_COLOR = {in_stock: 'var(--c1)', mf: 'var(--c2)', in_etf: 'var(--c3)', us_stock: 'var(--c4)', us_etf: 'var(--c5)', epf: 'var(--c6)', gold: 'var(--c7)', other: 'var(--c8)'};
+const IV_COLOR = {in_stock: 'var(--c1)', mf: 'var(--c2)', in_etf: 'var(--c3)', us_stock: 'var(--c4)', us_etf: 'var(--c5)', epf: 'var(--c6)', gold: 'var(--c7)', us_cash: 'var(--c8)', other: 'var(--muted)'};
 const AC_COLOR = {Groww: 'var(--c1)', INDstocks: 'var(--c2)', 'INDmoney US': 'var(--c3)', 'MF folios': 'var(--c4)', '5paisa': 'var(--c5)', Other: 'var(--c6)'};
 const CY_COLOR = {INR: 'var(--c1)', USD: 'var(--c2)'};
 const pctTxt = v => v == null ? '–' : `${v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(Math.abs(v) < 0.1 ? 1 : 0)}%`;
@@ -3989,7 +4255,7 @@ async function refreshPrices(force, fresh){
     // India: the published file changes once a day; check at most every 3 hours
     const isins = [...new Set(((S.inv.src.cas || {}).holdings || []).map(x => x.isin))];
     if((isins.length || hasGold) && (force || !at.in || now - at.in > (fresh ? 36e5 : 3 * 36e5) || hasGold && !L.gold)){
-      try{ const d = await getJSON(PRICE_URL); L.in = {}; for(const k of isins) if(d.p[k]) L.in[k] = d.p[k]; L.inAsOf = d.asOf; if(d.gold) L.gold = d.gold; at.in = now; }
+      try{ const d = await getJSON(PRICE_URL); L.in = {}; for(const k of isins) if(d.p[k]) L.in[k] = d.p[k]; L.inAsOf = d.asOf; if(d.gold) L.gold = d.gold; if(d.bench) L.bench = d.bench; at.in = now; }
       catch(e){ errs.push('Indian prices'); }
     }
     const syms = ((S.inv.src.us || {}).holdings || []).map(x => x.symbol);
@@ -4110,7 +4376,7 @@ async function addInvFiles(files, password){
       if(r.k === 'us'){
         // every monthly US statement is kept (just the month-end values) for the growth chart
         const UH = S.inv.src.usHist || (S.inv.src.usHist = {});
-        UH[r.data.asOf.slice(0, 7)] = {asOf: r.data.asOf, totalUsd: r.data.totalUsd, h: r.data.holdings.map(x => ({symbol: x.symbol, qty: x.qty, valueUsd: x.valueUsd}))};
+        UH[r.data.asOf.slice(0, 7)] = {asOf: r.data.asOf, totalUsd: r.data.totalUsd, cash: r.data.cash || 0, account: r.data.account || '', div: r.data.div || [], h: r.data.holdings.map(x => ({symbol: x.symbol, name: x.name, qty: x.qty, valueUsd: x.valueUsd, costUsd: x.costUsd}))};
         if(old && old.asOf && r.data.asOf <= old.asOf){ nPast++; continue; }
       }
       if(old && old.asOf && r.data.asOf && r.data.asOf < old.asOf){ fails.push(`<b>${esc(f.name)}</b>: older than the ${SRC_KINDS[r.k].n} you already added (${dShort(old.asOf)}), so it was skipped.`); continue; }
@@ -4201,6 +4467,7 @@ function growNeeds(){
   for(const t of (src.gStocks && src.gStocks.trades) || []) if(t.isin) inI.add(t.isin);
   for(const x of S.inv.holdings) if(x.src === 'cas' && x.isin){ if(x.cls === 'mf') mfI.add(x.isin); else inI.add(x.isin); }
   const G = (S.inv.live || {}).gold; if(G && G.etf && S.inv.holdings.some(x => x.cls === 'gold')) inI.add(G.etf);   // Gold BeES, for the gold price in the past
+  const B = (S.inv.live || {}).bench; if(B && B.nifty) inI.add(B.nifty);   // Nifty BeES, for the comparison
   return {inI: [...inI], mfI: [...mfI]};
 }
 async function loadGrowPrices(){
@@ -4218,8 +4485,114 @@ async function loadGrowPrices(){
     GROW.day = day;
     try{ localStorage.setItem('mm.hist', JSON.stringify({v: 2, day, in: GROW.in})); }catch(e){}
   }catch(e){ GROW.err = 'Past prices couldn’t be fetched right now. Check your connection and open this page again.'; }
-  GROW.loading = false; GROW.cache = null; renderGrowth();
+  GROW.loading = false; GROW.cache = null; GROW.xr = null; if(S.view === 'invest') renderInvest(); else renderGrowth();
 }
+/* ---------- tax reports ---------- */
+// SBI's USD telegraphic-transfer buying rates (published by the prices job from a public archive), kept on this device
+const SBI = {rates: null, day: null, loading: false};
+try{ const c = JSON.parse(localStorage.getItem('mm.sbi') || 'null'); if(c && c.rates){ SBI.rates = c.rates; SBI.day = c.day; } }catch(e){}
+async function loadSbi(){
+  const day = isoDay(new Date()); if(SBI.loading || SBI.day === day) return;
+  SBI.loading = true;
+  try{ SBI.rates = await getJSON(PRICE_URL.replace(/in\.json$/, 'sbi_usd.json')); SBI.day = day; try{ localStorage.setItem('mm.sbi', JSON.stringify({day, rates: SBI.rates})); }catch(e){} }catch(e){}
+  SBI.loading = false; renderTax();
+}
+const inr0 = v => '₹' + Math.round(v || 0).toLocaleString('en-IN');
+const usd2 = v => '$' + (+v || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const csvOf = rows => rows.map(r => r.map(c => { const s = c == null ? '' : String(c); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\n');
+function renderTax(){
+  const card = $('ivTaxCard'), src = S.inv.src, hasOrders = ['gStocks', 'gMF', 'usTrades'].some(k => src[k]);
+  card.classList.toggle('hidden', !hasOrders && !src.usHist); if(card.classList.contains('hidden')) return;
+  $('ivTaxSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tx === S.ivTx));
+  if(S.ivTx === 'fa') return renderFA();
+  const today = isoDay(new Date()), years = TAX.saleYears(src, today);
+  if(S.ivFy == null || !years.includes(S.ivFy)) S.ivFy = years[0];
+  const R = TAX.capitalGains(src, SBI.rates, S.ivFy, S.inv.cgOvr), T = R.totals, g = b => b.proceeds - b.cost, cur = S.ivFy === TAX.FY(today);
+  const kindName = {equity: 'Shares & equity funds', debt: 'Debt fund', foreign: 'Fund investing abroad', us: 'US shares'};
+  const sgn = v => (v < 0 ? '−' : '') + inr0(Math.abs(v));
+  let html = `<div class="row2" style="align-items:center"><label class="hint" style="display:inline-flex;gap:6px;align-items:center">Financial year <select id="cgFy" class="cat" style="max-width:none">${years.map(y => `<option value="${y}" ${y === S.ivFy ? 'selected' : ''}>${TAX.fyLabel(y)}${y === TAX.FY(today) ? ' (this year)' : ''}</option>`).join('')}</select></label>
+    ${R.rows.length ? '<button class="btn ghost" id="cgCsv" style="font-size:13px;margin-left:auto">⬇︎ Download (CSV)</button>' : ''}</div>`;
+  html += `<div class="taxtiles">
+    <div class="taxtile"><div class="l">Shares & equity funds, short-term</div><div class="v">${sgn(T.eqST)}</div><div class="n">Held a year or less · taxed at 20%</div></div>
+    <div class="taxtile"><div class="l">Shares & equity funds, long-term</div><div class="v">${sgn(T.eqLT)}</div><div class="n">${T.eqLT > 0 ? `${inr0(Math.min(T.eqLT, R.exemption))} of it tax-free · ` : ''}${inr0(R.exemptLeft)} of the ${inr0(R.exemption)} tax-free limit left</div></div>
+    <div class="taxtile"><div class="l">Taxed at your income slab</div><div class="v">${sgn(T.slabST)}</div><div class="n">Debt funds, short-term US shares${T.otherLT ? ` · plus ${sgn(T.otherLT)} long-term at 12.5%` : ''}</div></div></div>`;
+  if(T.missing) html += `<div class="flag">⚠️ <span>${T.missing} sale${T.missing === 1 ? '' : 's'} include units whose purchase isn’t in your order history, so their gain can’t be worked out yet. Enter what those units cost below (Groww → Reports → Capital gains report has it).</span></div>`;
+  if(R.rows.length){
+    html += `<div class="taxscroll"><table class="taxtbl"><thead><tr><th>Sold</th><th>Short-term</th><th>Long-term</th></tr></thead><tbody>${R.rows.map((r, i) => `<tr><td>${esc(r.name)}<span class="s">${dShort(r.date)} · ${kindName[r.kind]}${r.entered ? ' · cost entered by you' : ''}</span>
+      ${r.missing ? `<form class="cgfix" data-cg="${esc(r.key + '|' + r.date)}"><span class="hint">${+r.missing.qty.toFixed(3)} ${r.kind === 'equity' && !/fund/i.test(r.name) ? 'shares' : 'units'} (sold for ${inr0(r.missing.proceeds)}) cost ₹</span><input type="number" min="0" step="any" required aria-label="Cost in rupees"><span class="hint">bought around</span><input type="date" required aria-label="Bought on" max="${r.date}"><button class="btn" style="font-size:12.5px;padding:4px 10px">Save</button></form>` : ''}</td>
+      <td>${r.st.qty ? sgn(g(r.st)) : '–'}${r.st.qty ? `<span class="s">${inr0(r.st.proceeds)} − ${inr0(r.st.cost)}</span>` : ''}</td>
+      <td>${r.lt.qty ? sgn(g(r.lt)) : '–'}${r.lt.qty ? `<span class="s">${inr0(r.lt.proceeds)} − ${inr0(r.lt.cost)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  } else html += `<p class="hint">No sales in ${TAX.fyLabel(S.ivFy)} in your order histories.</p>`;
+  // tax-free long-term gains still available this year
+  if(cur && R.exemptLeft > 1000){
+    const hv = TAX.harvest(S.inv.holdings, today, R.exemptLeft).filter(o => o.take > 500).slice(0, 6);
+    if(hv.length) html += `<h3 style="margin:18px 0 4px;font-size:15px">💡 Book up to ${inr0(R.exemptLeft)} of gains tax-free before 31 March</h3>
+      <p class="hint" style="margin:0 0 8px">Long-term gains on shares and equity funds are tax-free up to ${inr0(R.exemption)} a year. Selling and buying back uses this year’s limit and raises your purchase price, so less tax later. These are held over a year (ELSS over 3) with the biggest gains:</p>
+      ${hv.map(o => `<div class="src"><span>📈</span><div><b>${esc(o.name)}</b><div class="meta">Sell and buy back about ${+o.takeQty.toFixed(o.unit === 'units' ? 2 : 0)} ${o.unit} in ${esc(o.account)} to book ${inr0(o.take)}${o.take < o.gain - 1 ? ` (of ${inr0(o.gain)} available)` : ''}</div></div><span></span></div>`).join('')}
+      <p class="hint">Costs ~0.1–0.2% in brokerage and taxes; check exit loads on funds. If you sell, sell the oldest units first.</p>`;
+  }
+  html += `<p class="hint" style="margin-top:10px">Worked out first in, first out from your order histories, with splits, bonuses, mergers and demergers. US shares use SBI’s rate on each date. A worksheet for your return: check it against your broker’s capital gains report.</p>`;
+  $('ivTax').innerHTML = html;
+  $('cgFy').onchange = () => { S.ivFy = +$('cgFy').value; renderTax(); };
+  if($('cgCsv')) $('cgCsv').onclick = () => offerFile(`capital-gains-${R.label}.csv`, csvOf([['Sold on', 'Name', 'Kind', 'Short-term qty', 'Short-term sale value', 'Short-term cost', 'Short-term gain', 'Long-term qty', 'Long-term sale value', 'Long-term cost', 'Long-term gain', 'Cost unknown qty']].concat(R.rows.map(r => [r.date, r.name, kindName[r.kind], +r.st.qty.toFixed(4), Math.round(r.st.proceeds), Math.round(r.st.cost), Math.round(g(r.st)), +r.lt.qty.toFixed(4), Math.round(r.lt.proceeds), Math.round(r.lt.cost), Math.round(g(r.lt)), r.missing ? +r.missing.qty.toFixed(4) : '']))));
+  $('ivTax').querySelectorAll('form[data-cg]').forEach(f => f.onsubmit = e => {
+    e.preventDefault(); const [c, d] = f.querySelectorAll('input');
+    S.inv.cgOvr[f.dataset.cg] = {cost: +c.value, date: d.value}; save(); renderTax(); toast('Cost saved');
+  });
+}
+function renderFA(){
+  const src = S.inv.src, UH = src.usHist || {}, months = Object.keys(UH).sort();
+  if(months.length < 2){ $('ivTax').innerHTML = `<p class="hint">Add your monthly INDmoney US statements (📥 Add, all months at once). This report needs each month-end to work out the values Schedule FA asks for.</p>`; return; }
+  const years = [...new Set(months.map(m => +m.slice(0, 4)))].sort((a, b) => b - a);
+  const lastFull = years.find(y => UH[y + '-12']) || years[0];
+  if(S.ivFa == null || !years.includes(S.ivFa)) S.ivFa = lastFull;
+  if(!SBI.rates) loadSbi();
+  const R = TAX.scheduleFA(src, SBI.rates, S.ivFa), A = R.account;
+  const tot = k => R.rows.reduce((s, r) => s + r[k].inr, 0), totU = k => R.rows.reduce((s, r) => s + r[k].usd, 0);
+  const cell = (v, d) => `${inr0(v.inr)}<span class="s">${usd2(v.usd)}${d ? ' · ' + dShort(d) : ''}</span>`;
+  let html = `<div class="row2" style="align-items:center"><label class="hint" style="display:inline-flex;gap:6px;align-items:center">Calendar year <select id="faY" class="cat" style="max-width:none">${years.map(y => `<option value="${y}" ${y === S.ivFa ? 'selected' : ''}>${y} (Jan–Dec) · ITR for AY ${y + 1}-${String((y + 2) % 100).padStart(2, '0')}</option>`).join('')}</select></label>
+    <button class="btn ghost" id="faCsv" style="font-size:13px;margin-left:auto">⬇︎ Download (CSV)</button></div>`;
+  if(!R.complete || R.missing.length) html += `<div class="flag">⚠️ <span>${!R.complete ? `${S.ivFa} isn’t complete yet (no December statement), so closing values are empty. ` : ''}${R.missing.length ? `Statements missing for ${R.missing.map(m => mShort(m + '-01')).join(', ')}; peak values may be low.` : ''}</span></div>`;
+  if(!SBI.rates) html += `<div class="flag">⏳ <span>SBI rates are still loading; values use monthly average rates for now.</span></div>`;
+  html += `<h3 style="margin:14px 0 4px;font-size:15px">Table A2 · your broker account</h3>
+    <div class="taxscroll"><table class="taxtbl"><tbody>
+      <tr><td>Institution</td><td>${esc(A.broker)}<span class="s">${esc(A.address)} · ZIP ${A.zip} · ${A.country} (code ${A.countryCode})</span></td></tr>
+      <tr><td>Account number</td><td>${esc(A.number || '—')}</td></tr>
+      <tr><td>Opened</td><td>${A.opened ? dShort(A.opened) : '—'}<span class="s">first statement with holdings; use your account opening date if you have it</span></td></tr>
+      <tr><td>Peak balance</td><td>${cell(A.peak, A.peak.date)}</td></tr>
+      <tr><td>Closing balance (31 Dec)</td><td>${cell(A.closing)}</td></tr></tbody></table></div>
+    <h3 style="margin:16px 0 4px;font-size:15px">Table A3 · each share held during ${S.ivFa}</h3>
+    <p class="hint" style="margin:0 0 6px">Country: United States of America (code 2) · Nature of entity: Company · fill in each company’s address from its website.</p>
+    <div class="taxscroll"><table class="taxtbl wide"><thead><tr><th>Company</th><th>First bought</th><th>Initial value</th><th>Peak value</th><th>Closing value</th><th>Dividends</th><th>Sale proceeds</th></tr></thead><tbody>
+      ${R.rows.map(r => `<tr><td>${esc(r.name)}<span class="s">${esc(r.symbol)}</span></td><td>${r.acquired ? dShort(r.acquired) : '—'}</td><td>${cell(r.initial)}</td><td>${cell(r.peak, r.peak.date)}</td><td>${cell(r.closing)}</td><td>${cell(r.dividends)}</td><td>${r.sales.usd ? cell(r.sales) : '–'}</td></tr>`).join('')}
+      <tr class="tot"><td>Total (${R.rows.length})</td><td></td><td>${inr0(tot('initial'))}</td><td>${inr0(tot('peak'))}</td><td>${inr0(tot('closing'))}</td><td>${inr0(tot('dividends'))}</td><td>${inr0(tot('sales'))}</td></tr></tbody></table></div>
+    <p class="hint" style="margin-top:10px">Rupee values use SBI’s telegraphic-transfer buying rate on each date (purchases on the day bought, peaks on the peak day, closing on ${R.closingRate.date ? dShort(R.closingRate.date) : '31 Dec'}: ₹${R.closingRate.rate}/$${R.closingRate.sbi ? '' : ', a monthly average because SBI rates weren’t available'}). Peak values come from month-end statements and purchase days, so a peak between month-ends can be a little higher. Dividends: $${totU('dividends').toFixed(2)} gross; US tax withheld $${R.rows.reduce((s, r) => s + r.dividends.withheldUsd, 0).toFixed(2)} (claim it in Form 67 / Schedule FSI). A worksheet: check it before filing.</p>`;
+  $('ivTax').innerHTML = html;
+  $('faY').onchange = () => { S.ivFa = +$('faY').value; renderTax(); };
+  $('faCsv').onclick = () => offerFile(`schedule-fa-${S.ivFa}.csv`, csvOf([['Table A3', 'Country', 'Country code', 'Entity', 'Symbol', 'Nature', 'Date acquired', 'Initial value (INR)', 'Peak value (INR)', 'Peak date', 'Closing value (INR)', 'Dividends (INR)', 'Sale proceeds (INR)', 'Initial (USD)', 'Peak (USD)', 'Closing (USD)', 'Dividends (USD)', 'Sale proceeds (USD)']]
+    .concat(R.rows.map(r => ['A3', 'United States of America', '2', r.name, r.symbol, 'Company', r.acquired, Math.round(r.initial.inr), Math.round(r.peak.inr), r.peak.date, Math.round(r.closing.inr), Math.round(r.dividends.inr), Math.round(r.sales.inr), r.initial.usd.toFixed(2), r.peak.usd.toFixed(2), r.closing.usd.toFixed(2), r.dividends.usd.toFixed(2), r.sales.usd.toFixed(2)]))
+    .concat([[], ['Table A2', 'United States of America', '2', A.broker, A.number, A.address + ' ' + A.zip, A.opened, '', Math.round(A.peak.inr), A.peak.date, Math.round(A.closing.inr), '', '', '', A.peak.usd.toFixed(2), A.closing.usd.toFixed(2)]])));
+}
+$('ivTaxSeg').addEventListener('click', e => { const b = e.target.closest('[data-tx]'); if(b){ S.ivTx = b.dataset.tx; renderTax(); } });
+
+// yearly return (XIRR) for everything, each kind, and the same money in Nifty 50; recomputed when holdings change
+function invReturns(){
+  const H = S.inv.holdings, today = isoDay(new Date());
+  const key = [today, H.length, Math.round(H.reduce((s, x) => s + x.value + x.invested, 0)), GROW.day].join('|');
+  if(GROW.xr && GROW.xr.key === key) return GROW.xr;
+  const B = (S.inv.live || {}).bench, bench = B && B.nifty && GROW.in[B.nifty] && GROW.in[B.nifty].length ? GROW.in[B.nifty] : null;
+  let r = null;
+  try{ r = GRO.series(S.inv.src, H, {in: GROW.in, mf: GROW.in, bench}, [today]); }catch(e){}
+  const out = {key, all: null, by: {}, nifty: null};
+  if(r){
+    const cash = H.filter(x => x.cls === 'us_cash').reduce((s, x) => s + x.value, 0), F = r.flows.map(f => [f.date, f.amt]);
+    out.all = TAX.xirr(F.concat([[today, H.reduce((s, x) => s + x.value, 0) - cash]]));
+    for(const c of INV.CLASSES) if(c.k !== 'us_cash'){ const v = H.filter(x => x.cls === c.k).reduce((s, x) => s + x.value, 0); if(v > 0) out.by[c.k] = TAX.xirr(r.flows.filter(f => f.cls === c.k).map(f => [f.date, f.amt]).concat([[today, v]])); }
+    const bt = r.points[r.points.length - 1].bench; if(bench && bt != null) out.nifty = TAX.xirr(F.concat([[today, bt - cash]]));
+  }
+  return GROW.xr = out;
+}
+const yr = v => v == null ? '' : `${v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(1)}% a year`;
 const GR_LABEL = {'1w': 'a week ago', '1m': 'a month ago', '6m': 'six months ago', '1y': 'a year ago'};
 function renderGrowth(){
   const H = S.inv.holdings, card = $('ivGrowCard');
@@ -4235,7 +4608,8 @@ function renderGrowth(){
     const G = (S.inv.live || {}).gold, es = G && G.etf && GROW.in[G.etf];
     const k = es && es.length && G.g && G.g['999'] ? G.g['999'] / GRO.priceOn(es, G.date) : 0;
     const gold = k ? es.map(([d, p]) => [d, p * k]) : null;
-    GROW.cache = {key, ...GRO.series(src, H, {in: GROW.in, mf: GROW.in, gold}, dates)};
+    const B = (S.inv.live || {}).bench, bench = B && B.nifty && GROW.in[B.nifty] && GROW.in[B.nifty].length ? GROW.in[B.nifty] : null;
+    GROW.cache = {key, ...GRO.series(src, H, {in: GROW.in, mf: GROW.in, gold, bench}, dates)};
   }
   let P = GROW.cache.points;
   if(S.ivGr === 'all'){ let z = -1; P.forEach((p, i) => { if(i < P.length - 1 && p.value <= 0) z = i; }); P = P.slice(z + 1); }
@@ -4253,11 +4627,12 @@ function renderGrowth(){
   if(us && Object.keys(src.usHist || {}).length < 2) notes.push('Add your monthly INDmoney US statements (📥 Add, all months at once) to show your US shares’ past value. Until then they count at cost.');
   else if(us && S.ivGr !== 'all') notes.push('US values are exact at each month end (your statements); in between, your trades are on their days and the month’s price move is spread evenly.');
   if(GROW.cache.estimated.length) notes.push(`${GROW.cache.estimated.length} holding${GROW.cache.estimated.length === 1 ? ' isn’t' : 's aren’t'} in your order histories (${GROW.cache.estimated.map(esc).join(', ')}), so ${GROW.cache.estimated.length === 1 ? 'it’s' : 'they’re'} counted from about when the price matched what you paid on average.`);
-  $('ivGrowNote').innerHTML = notes.join(' ');
+  $('ivGrowNote').innerHTML = notes.length ? (GROW.loading || GROW.err ? notes.join(' ') : `<details><summary style="cursor:pointer">How this is worked out</summary><p style="margin:6px 0 0">${notes.join(' ')} Values before today replay your orders at each day’s closing prices and NAVs.</p></details>`) : '';
 }
 function drawGrowth(el, P){
   const W = Math.max(320, Math.min(1100, el.clientWidth || 680)), Hh = 230, padL = 52, padR = 12, padT = 10, padB = 26, n = P.length;
-  const vals = P.flatMap(p => [p.value, p.invested]);
+  const hasB = P.some(p => p.bench != null); $('growLegB').classList.toggle('hidden', !hasB);
+  const vals = P.flatMap(p => hasB && p.bench != null ? [p.value, p.invested, p.bench] : [p.value, p.invested]);
   let hi = Math.max(...vals), lo = S.ivGr === 'all' ? 0 : Math.min(...vals);
   if(S.ivGr !== 'all'){ const pad = (hi - lo) * 0.08 || hi * 0.02 || 1; lo = Math.max(0, lo - pad); hi += pad; }
   const raw = (hi - lo) / 4 || 1, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(f => f * mag).find(v => v >= raw);
@@ -4277,13 +4652,14 @@ function drawGrowth(el, P){
     svg += `<text x="${x(i)}" y="${Hh - 7}" text-anchor="${j === 0 ? 'start' : j === want - 1 ? 'end' : 'middle'}" font-size="11.5" fill="var(--text-2)">${t}</text>`; }
   svg += `<path d="${line(p => p.value)} L${x(n - 1)},${y(bot)} L${x(0)},${y(bot)} Z" fill="var(--c1)" opacity="0.08"/>`;
   svg += `<path d="${line(p => p.invested)}" fill="none" stroke="var(--text-2)" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>`;
+  if(hasB) svg += `<path d="${line(p => p.bench != null ? p.bench : p.value)}" fill="none" stroke="var(--c2)" stroke-width="1.5" stroke-linejoin="round" opacity="0.9"/>`;
   svg += `<path d="${line(p => p.value)}" fill="none" stroke="var(--c1)" stroke-width="2" stroke-linejoin="round"/>`;
   svg += `<circle cx="${x(n - 1)}" cy="${y(P[n - 1].value)}" r="4" fill="var(--c1)" stroke="var(--surface)" stroke-width="2"/>`;
   svg += `<g id="grX" style="display:none" pointer-events="none"><line y1="${padT}" y2="${Hh - padB}" stroke="var(--text-2)" stroke-width="1"/><circle r="4.5" fill="var(--c1)" stroke="var(--surface)" stroke-width="2"/><circle r="4" fill="var(--surface)" stroke="var(--text-2)" stroke-width="2"/></g>`;
   const cw = (W - padL - padR) / Math.max(1, n - 1);
   P.forEach((p, i) => {
     const g = p.value - p.invested, dl = new Date(p.date + 'T00:00:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'});
-    const tip = `<b>${dl}${i === n - 1 ? ' (today)' : ''}</b><br>Value: ${money(p.value)}<br>Invested: ${money(p.invested)}<br>Gain: ${signMoney(g)}${p.invested > 0 ? ` (${pctTxt(g / p.invested)})` : ''}`;
+    const tip = `<b>${dl}${i === n - 1 ? ' (today)' : ''}</b><br>Value: ${money(p.value)}<br>Invested: ${money(p.invested)}<br>Gain: ${signMoney(g)}${p.invested > 0 ? ` (${pctTxt(g / p.invested)})` : ''}${p.bench != null ? `<br>Nifty 50, same money: ${money(p.bench)}` : ''}`;
     svg += `<rect x="${(x(i) - cw / 2).toFixed(1)}" y="${padT}" width="${cw.toFixed(1)}" height="${Hh - padT - padB}" fill="transparent" data-gi="${i}" data-tip="${tip.replace(/"/g, '&quot;')}"/>`;
   });
   el.innerHTML = svg + '</svg>';
@@ -4309,7 +4685,7 @@ function renderInvest(){
   $('ivStats').innerHTML = hasH ? `
     <div class="stat"><div class="label">📈 Portfolio value</div><div class="value">${money(s.value)}</div><div class="note">${prev && prev.value !== Math.round(s.value) ? `${signMoney(s.value - prev.value)} since ${dShort(prev.date)}` : `${s.count} position${s.count === 1 ? '' : 's'} in ${nAcct} account${nAcct === 1 ? '' : 's'}`}</div></div>
     <div class="stat"><div class="label">💰 Invested</div><div class="value">${money(s.invested)}</div><div class="note">${s.unknownCount ? `Cost of ${s.unknownCount} holding${s.unknownCount === 1 ? '' : 's'} not known yet` : 'What you put in, at cost'}</div></div>
-    <div class="stat"><div class="label">${s.gain >= 0 ? '🟢' : '🔴'} Gain</div><div class="value" style="color:${s.gain < 0 ? 'var(--bad)' : 'var(--good)'}">${signMoney(s.gain)}</div><div class="note">${s.gainPct == null ? 'Add what you invested to see this' : `${pctTxt(s.gainPct)} overall${s.unknownCount ? ` · leaves out ${money(s.unknownValue)} with unknown cost` : ' · not yet adjusted for when you invested'}`}</div></div>
+    <div class="stat"><div class="label">${s.gain >= 0 ? '🟢' : '🔴'} Gain</div><div class="value" style="color:${s.gain < 0 ? 'var(--bad)' : 'var(--good)'}">${signMoney(s.gain)}</div><div class="note">${s.gainPct == null ? 'Add what you invested to see this' : (() => { const R = invReturns(); return `${pctTxt(s.gainPct)} overall${R.all != null ? ` · <b>${yr(R.all)}</b>` : ''}${R.nifty != null ? `<br>Nifty 50 with the same money: ${yr(R.nifty)}` : ''}${s.unknownCount ? ` · leaves out ${money(s.unknownValue)} with unknown cost` : ''}`; })()}</div></div>
     <div class="stat"><div class="label">🗓️ Prices as of</div><div class="value" style="font-size:18px;margin-top:8px">${s.newest ? dShort(s.newest) : '–'}</div><div class="note">${stale ? `⚠️ Some values are from ${dShort(s.oldest)}. Add newer statements for a true picture.` : s.oldest && s.oldest !== s.newest ? `Oldest value: ${dShort(s.oldest)}` : 'All values from the same day'}</div></div>` : '';
 
   // things worth your attention
@@ -4324,7 +4700,7 @@ function renderInvest(){
       <button class="btn primary">Save</button></form>`).join('')}
     ${need.length > 6 ? `<button class="btn ghost" data-ivlist="nocost" style="font-size:13px">See all ${need.length} →</button>` : ''}</div>` : '';
   if(C.over.length) flags.push(`⚠️ <span><b>${C.over.map(r => esc(r.name)).join(', ')}</b> ${C.over.length === 1 ? 'is' : 'are each'} more than your ${Math.round(C.limit * 100)}% limit for one company. If ${C.over.length === 1 ? 'it falls' : 'one falls'} sharply, it takes a big piece of the whole portfolio with it. Worth deciding whether to trim or stop adding.</span>`);
-  if(C.multiAccount.length) flags.push(`🔗 <span><b>${C.multiAccount.map(r => esc(r.name)).join(', ')}</b> ${C.multiAccount.length === 1 ? 'is' : 'are'} held in more than one account and counted together above. When selling, tax is worked out separately for each account.</span>`);
+  // (holdings in more than one account are noted in "Biggest holdings" and the full list, not up here)
   const imported = H.filter(h => h.src !== 'manual'), typedDup = H.filter(h => h.src === 'manual' && imported.some(x => INV.keyOf(x) === INV.keyOf(h)));
   if(typedDup.length) flags.push(`✋ <span>You typed in <b>${typedDup.map(h => esc(h.name)).join(', ')}</b> by hand, and ${typedDup.length === 1 ? 'it is' : 'they are'} also in your statements, so ${typedDup.length === 1 ? 'it is' : 'they are'} counted twice. Tap the typed one and remove it.</span>`);
   const manualDup = (S.assets || []).filter(a => a.type !== 'debt' && (/^(Mutual funds|Stocks)$/.test(a.kind) || (a.kind === 'Gold' && H.some(x => x.cls === 'gold')) || (a.kind === 'PF / EPF' && H.some(x => x.cls === 'epf'))));
@@ -4349,12 +4725,12 @@ function renderInvest(){
     }
     $('ivAlloc').innerHTML = `<div class="donutbox"><svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="${esc(AL.g.map(g => `${g.n} ${pctTxt(g.share)}`).join(', '))}">${arcs}
         <text x="90" y="86" text-anchor="middle" font-size="11" fill="var(--text-2)">Total</text><text x="90" y="104" text-anchor="middle" font-size="16" font-weight="700" fill="var(--text)">${esc(compactMoney(s.value))}</text></svg>
-      <div class="donutleg">${AL.g.map(g => `<div class="ivrow" data-ivlist="${S.ivAl}:${esc(g.k)}" role="button" tabindex="0" data-tip="${tip(g)}"><span class="sw" style="background:${AL.col(g.k)}"></span><div>${AL.em(g.k)} ${esc(g.n)}<div class="meta">${g.count} holding${g.count === 1 ? '' : 's'}${(() => { const d = S.ivAl === 'cls' && INV.CLASS[g.k] && INV.CLASS[g.k].ccy === 'USD' ? usdOf(H.filter(x => x.cls === g.k)) : S.ivAl === 'ccy' && g.k === 'USD' ? usdOf(H) : S.ivAl === 'acct' && g.k === 'INDmoney US' ? usdOf(H.filter(x => x.account === g.k)) : 0; return d ? ' · ' + usd(d) : ''; })()}${g.invested ? ` · ${g.knownValue >= g.invested ? '+' : '−'}${pctTxt(Math.abs(g.knownValue - g.invested) / g.invested)}` : ''}</div></div><div class="v">${money(g.value)}</div><div class="p">${pctTxt(g.share)}</div></div>`).join('')}
+      <div class="donutleg">${AL.g.map(g => `<div class="ivrow" data-ivlist="${S.ivAl}:${esc(g.k)}" role="button" tabindex="0" data-tip="${tip(g)}"><span class="sw" style="background:${AL.col(g.k)}"></span><div>${AL.em(g.k)} ${esc(g.n)}<div class="meta">${g.count} holding${g.count === 1 ? '' : 's'}${(() => { const d = S.ivAl === 'cls' && INV.CLASS[g.k] && INV.CLASS[g.k].ccy === 'USD' ? usdOf(H.filter(x => x.cls === g.k)) : S.ivAl === 'ccy' && g.k === 'USD' ? usdOf(H) : S.ivAl === 'acct' && g.k === 'INDmoney US' ? usdOf(H.filter(x => x.account === g.k)) : 0; return d ? ' · ' + usd(d) : ''; })()}${g.invested ? ` · ${g.knownValue >= g.invested ? '+' : '−'}${pctTxt(Math.abs(g.knownValue - g.invested) / g.invested)}` : ''}${S.ivAl === 'cls' && invReturns().by[g.k] != null && g.k !== 'epf' ? ` · ${yr(invReturns().by[g.k])}` : ''}</div></div><div class="v">${money(g.value)}</div><div class="p">${pctTxt(g.share)}</div></div>`).join('')}
         <div style="text-align:right;margin-top:8px"><button class="btn ghost" data-ivlist="all" style="font-size:13px">See all holdings →</button></div></div></div>`;
 
     // concentration
     $('ivLimit').innerHTML = [0.05, 0.1, 0.15, 0.2, 0.25].map(v => `<option value="${v}" ${Math.abs(v - C.limit) < 1e-9 ? 'selected' : ''}>${v * 100}%</option>`).join('');
-    $('ivConcSub').textContent = `Your 5 largest make up ${pctTxt(C.top5)} of the portfolio. Single companies above the limit are flagged; funds and ETFs aren't, since they already hold many companies.`;
+    $('ivConcSub').textContent = (C.multiAccount.length ? `${C.multiAccount.length} holding${C.multiAccount.length === 1 ? " is" : "s are"} in more than one account and counted together here (tax on a sale is still worked out per account). ` : '') + `Shares and funds only (EPF, gold and cash are left out). Your 5 largest make up ${pctTxt(C.top5)} of everything you own. Single companies above the limit are flagged; funds and ETFs aren't, since they already hold many companies.`;
     const max = Math.max(C.rows[0] ? C.rows[0].share : 0, C.limit) * 1.08;
     $('ivConc').innerHTML = C.rows.slice(0, 8).map(r => `<div class="conc ${r.over ? 'over' : ''}" data-tip="<b>${esc(r.name)}</b><br>${money(r.value)} · ${pctTxt(r.share)} of portfolio<br>${esc(r.accounts.join(' + '))}${r.over ? '<br>⚠️ Over your limit for one company' : ''}">
       <div class="nm">${r.over ? '⚠️ ' : ''}${esc(r.name)}<div class="meta">${INV.CLASS[r.cls].n}${r.accounts.length > 1 ? ' · ' + esc(r.accounts.join(' + ')) : ''}</div></div>
@@ -4373,7 +4749,8 @@ function renderInvest(){
   renderSources();
   renderPriceStatus();
   renderGrowth();
-  if(S.view === 'invest' && H.length) loadGrowPrices();
+  renderTax();
+  if(S.view === 'invest' && H.length){ loadGrowPrices(); loadSbi(); }
   renderManual();
   renderIvClear();
 }
@@ -4395,7 +4772,7 @@ function openIvList(spec, q){
   const row = h => {
     const g = h.costOk && h.invested > 0 ? h.value - h.invested : null;
     return `<div class="hold" data-hold="${h.i}" role="button" tabindex="0">
-      <div class="nm">${esc(h.name)}${h.symbol ? ` <span class="tk">${esc(h.symbol)}</span>` : ''}<span class="meta">${h.valueUsd != null ? `${+h.qty.toFixed(4)} shares × ${usd(h.price || h.valueUsd / h.qty)} = <b>${usd(h.valueUsd)}</b> · cost ${usd(h.costUsd)}` : `${esc(h.account)}${h.qty ? ` · ${+h.qty.toFixed(3)} ${h.cls === 'mf' ? 'units' : h.cls === 'gold' ? 'g' : 'shares'}` : ''}${h.costOk && h.invested ? ` · cost ${money(h.invested)}` : ''}`}</span></div>
+      <div class="nm">${esc(h.name)}${h.symbol ? ` <span class="tk">${esc(h.symbol)}</span>` : ''}<span class="meta">${h.cls === 'us_cash' ? `<b>${usd(h.valueUsd)}</b> not invested yet · at ₹${h.fx}/$` : h.valueUsd != null ? `${+h.qty.toFixed(4)} shares × ${usd(h.price || h.valueUsd / h.qty)} = <b>${usd(h.valueUsd)}</b> · cost ${usd(h.costUsd)}` : `${esc(h.account)}${h.qty ? ` · ${+h.qty.toFixed(3)} ${h.cls === 'mf' ? 'units' : h.cls === 'gold' ? 'g' : 'shares'}` : ''}${h.costOk && h.invested ? ` · cost ${money(h.invested)}` : ''}`}</span></div>
       <div class="v">${money(h.value)}<span class="g ${g == null ? '' : g >= 0 ? 'up-g' : 'dn-g'}">${!h.costOk ? '<span class="costq">add cost</span>' : g == null ? '' : `${signMoney(g)} · ${g >= 0 ? '+' : '−'}${pctTxt(Math.abs(g / h.invested))}`}</span></div></div>`;
   };
   $('gsBody').innerHTML = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:4px"><h2 id="gsTitle" style="flex:1;margin:0;font-size:18px">${title}</h2><button class="btn ghost" id="gsClose" aria-label="Close">✕</button></div>
@@ -4420,7 +4797,7 @@ function openHold(i){
   const code = h.isin || h.symbol || '';
   $('gsBody').innerHTML = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><h2 id="gsTitle" style="flex:1;margin:0;font-size:18px">${i != null ? 'Update holding' : 'Add a holding'}</h2><button class="btn ghost" id="gsClose" aria-label="Close">✕</button></div>
     <form id="holdForm" class="formgrid">
-      <label>Kind<select id="hCls">${INV.CLASSES.map(c => `<option value="${c.k}" ${c.k === h.cls ? 'selected' : ''}>${c.e} ${c.n}</option>`).join('')}</select></label>
+      <label>Kind<select id="hCls">${INV.CLASSES.filter(c => c.k !== 'us_cash').map(c => `<option value="${c.k}" ${c.k === h.cls ? 'selected' : ''}>${c.e} ${c.n}</option>`).join('')}</select></label>
       <label>Account<select id="hAcct">${accts.map(a => `<option ${a === h.account ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>
       <label class="full">Name<input id="hName" required value="${esc(h.name)}" placeholder="e.g. HDFC Bank, Parag Parikh Flexi Cap, Apple"></label>
       <label>ISIN or ticker <span class="hint">(optional)</span><input id="hCode" value="${esc(code)}" placeholder="e.g. INE040A01034 or AAPL" autocapitalize="characters"></label>
@@ -4443,14 +4820,15 @@ function openHold(i){
     $('hCode').closest('label').classList.toggle('hidden', gold || epf); $('hQty').closest('label').classList.toggle('hidden', epf);
     // gold with a purity is valued at today's rate, so its value isn't typed in
     const r = gold ? goldRate(+$('hPur').value) : null;
-    $('hPur').closest('label').classList.toggle('hidden', !gold); $('hBought').closest('label').classList.toggle('hidden', epf);
+    $('hPur').closest('label').classList.toggle('hidden', !gold);
+    lbl('hBought', epf ? 'Contributing since ' : 'Bought on ');
     $('hVal').closest('label').classList.toggle('hidden', !!r); $('hAsOf').closest('label').classList.toggle('hidden', !!r);
     $('hVal').required = !r; $('hQty').required = gold; $('hQty').closest('label').querySelector('.hint').classList.toggle('hidden', gold);
     if(gold) lbl('hInv', 'Price paid (₹) ');
     $('hName').placeholder = gold ? 'e.g. Gold coins, Jewellery (22K)' : epf ? 'e.g. EPF – current employer' : 'e.g. HDFC Bank, Parag Parikh Flexi Cap, Apple';
     $('hHint').innerHTML = gold ? (r ? `🪙 Valued at today’s rate: ₹${Math.round(r.rate).toLocaleString('en-IN')}/g for ${$('hPur').value}K${+$('hQty').value > 0 ? `, so <b>${money(+$('hQty').value * r.rate)}</b> for ${+$('hQty').value} g` : ''}. It keeps up with the gold price by itself. Weigh only the gold, not stones; leave making charges and GST out of the price paid, since you don’t get them back when you sell. Add each purchase separately with its date to see it in the growth chart.`
         : '🪙 Today’s gold rate isn’t loaded yet, so enter the value yourself: rate per gram × weight. Once the rate loads, it updates by itself.')
-      : epf ? '🏛️ Both figures are in your EPFO passbook (UAN member portal or the UMANG app): the balance is the total, and contributions are the employee + employer shares without interest. The difference shows as your gain. Update it once a year after interest is credited.'
+      : epf ? '🏛️ Both figures are in your EPFO passbook (UAN member portal or the UMANG app): the balance is the total, and contributions are the employee + employer shares without interest. The difference shows as your gain. Update it once a year after interest is credited. “Contributing since” lets the growth chart build it up month by month instead of in one jump.'
       : INV.CLASS[k].ccy === 'USD' ? '💵 Enter rupee amounts: what you paid in ₹ including the conversion, and today’s value in ₹. Or add your INDmoney statement instead and it converts for you.' : 'For anything in your CAS, adding the CAS is easier than typing. Use this for things the CAS doesn’t cover.';
   };
   $('hCls').onchange = () => {
@@ -4507,7 +4885,7 @@ $('gsheet').addEventListener('submit', e => {
   const old = i !== 'new' ? S.inv.holdings[+i] : null;
   const h = INV.clean({id: old ? old.id : undefined, name: $('hName').value, cls: $('hCls').value, account: $('hAcct').value, isin: isIsin ? code : '', symbol: isIsin ? '' : code,
     qty: $('hQty').value, invested: $('hInv').value, value: $('hVal').value, asOf: $('hAsOf').value || isoDay(new Date()), src: 'manual',
-    bought: $('hCls').value !== 'epf' ? $('hBought').value : '', purity: $('hCls').value === 'gold' ? +$('hPur').value : 0});
+    bought: $('hBought').value, purity: $('hCls').value === 'gold' ? +$('hPur').value : 0});
   const hp = priceGold(h); h.value = hp.value; h.asOf = hp.asOf;
   if(h.cls === 'gold' && !(h.value > 0)){ toast('Enter the current value, or wait for today’s gold rate to load'); return; }
   if(old) S.inv.holdings[+i] = h; else S.inv.holdings.push(h);
