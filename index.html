@@ -26,7 +26,7 @@
   --good:#18794e; --warn:#b26b00; --bad:#c4352f;
   --pos:#18794e; --neg:#0b0b0b; --danger:#c4352f;
   --radius:14px;
-  --c1:#257de0; --c2:#f47230; --c3:#00b894; --c4:#f2a600; --c5:#ee7fac; --c6:#008a17;
+  --c1:#257de0; --c2:#f47230; --c3:#00b894; --c4:#f2a600; --c5:#ee7fac; --c6:#008a17; --c7:#6a4ce2; --c8:#ec4647;
 }
 @media (prefers-color-scheme: dark){
   :root:where(:not([data-theme="light"])){
@@ -37,7 +37,7 @@
     --s-in:#3987e5; --s-out:#d95926; --s-save:#199e70; --s-uns:#4a4945; --s-big:#77766f;
     --good:#4cc38a; --warn:#e0a63a; --bad:#e66767;
     --pos:#4cc38a; --neg:#f0efec; --danger:#e66767;
-    --c1:#338ced; --c2:#e76624; --c3:#00a888; --c4:#d28e05; --c5:#e24d8b; --c6:#0aac23;
+    --c1:#338ced; --c2:#e76624; --c3:#00a888; --c4:#d28e05; --c5:#e24d8b; --c6:#0aac23; --c7:#9887ef; --c8:#eb6263;
   }
 }
 *{box-sizing:border-box}
@@ -559,7 +559,7 @@ td.desc{cursor:pointer}
       <h2>Your statements</h2><p class="sub">Your holdings fill in from these. Each month, add the newest CAS and US statement with <b>📥 Add</b> at the top. Files are read on this device and never uploaded.</p>
       <div id="ivPw"></div>
       <div id="ivSrc"></div>
-      <div class="hint" style="margin-top:10px">Something not in any statement, like a fund bought elsewhere? <button class="btn ghost" id="btnHoldAdd" style="font-size:13px;padding:3px 8px">+ Add it by hand</button></div>
+      <div class="hint" style="margin-top:10px">Gold, EPF, or anything not in a statement? <button class="btn ghost" id="btnHoldAdd" style="font-size:13px;padding:3px 8px">+ Add it by hand</button></div>
     </div>
     <input type="file" id="ivFile" accept=".pdf,.xlsx,.xls" multiple class="hidden">
     <footer>🔒 Your holdings are saved in this browser only, and included in your backup file.</footer>
@@ -1344,10 +1344,12 @@ const INV = (() => {
     {k: 'in_etf', n: 'Indian ETFs', e: '📦', ccy: 'INR', single: false},
     {k: 'us_stock', n: 'US stocks', e: '🇺🇸', ccy: 'USD', single: true},
     {k: 'us_etf', n: 'US ETFs', e: '🌎', ccy: 'USD', single: false},
-    {k: 'other', n: 'Other', e: '🪙', ccy: 'INR', single: false},
+    {k: 'gold', n: 'Gold', e: '🪙', ccy: 'INR', single: false},
+    {k: 'epf', n: 'EPF / PF', e: '🏛️', ccy: 'INR', single: false},
+    {k: 'other', n: 'Other', e: '📁', ccy: 'INR', single: false},
   ];
   const CLASS = Object.fromEntries(CLASSES.map(c => [c.k, c]));
-  const ACCOUNTS = ['Groww', 'INDstocks', 'INDmoney US', 'Other'];
+  const ACCOUNTS = ['Groww', 'INDstocks', 'INDmoney US', 'At home', 'Bank locker', 'EPFO', 'Other'];
   const num = v => { const n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(/[₹$,\s]/g, '')); return isFinite(n) ? n : 0; };
   const norm = s => String(s || '').toLowerCase().replace(/\b(ltd|limited|inc|corp|corporation|plc|the)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -3218,7 +3220,7 @@ function invRebuild(){
   S.inv.holdings = S.inv.holdings.filter(h => h.src === 'manual').concat(b.holdings.map(INV.clean));
   invRecord();
 }
-const IV_COLOR = {in_stock: 'var(--c1)', mf: 'var(--c2)', in_etf: 'var(--c3)', us_stock: 'var(--c4)', us_etf: 'var(--c5)', other: 'var(--c6)'};
+const IV_COLOR = {in_stock: 'var(--c1)', mf: 'var(--c2)', in_etf: 'var(--c3)', us_stock: 'var(--c4)', us_etf: 'var(--c5)', epf: 'var(--c6)', gold: 'var(--c7)', other: 'var(--c8)'};
 const AC_COLOR = {Groww: 'var(--c1)', INDstocks: 'var(--c2)', 'INDmoney US': 'var(--c3)', 'MF folios': 'var(--c4)', '5paisa': 'var(--c5)', Other: 'var(--c6)'};
 const CY_COLOR = {INR: 'var(--c1)', USD: 'var(--c2)'};
 const pctTxt = v => v == null ? '–' : `${v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(Math.abs(v) < 0.1 ? 1 : 0)}%`;
@@ -3359,7 +3361,7 @@ function renderInvest(){
   if(C.multiAccount.length) flags.push(`🔗 <span><b>${C.multiAccount.map(r => esc(r.name)).join(', ')}</b> ${C.multiAccount.length === 1 ? 'is' : 'are'} held in more than one account and counted together above. When selling, tax is worked out separately for each account.</span>`);
   const imported = H.filter(h => h.src !== 'manual'), typedDup = H.filter(h => h.src === 'manual' && imported.some(x => INV.keyOf(x) === INV.keyOf(h)));
   if(typedDup.length) flags.push(`✋ <span>You typed in <b>${typedDup.map(h => esc(h.name)).join(', ')}</b> by hand, and ${typedDup.length === 1 ? 'it is' : 'they are'} also in your statements, so ${typedDup.length === 1 ? 'it is' : 'they are'} counted twice. Tap the typed one and remove it.</span>`);
-  const manualDup = (S.assets || []).filter(a => a.type !== 'debt' && /^(Mutual funds|Stocks)$/.test(a.kind));
+  const manualDup = (S.assets || []).filter(a => a.type !== 'debt' && (/^(Mutual funds|Stocks)$/.test(a.kind) || (a.kind === 'Gold' && H.some(x => x.cls === 'gold')) || (a.kind === 'PF / EPF' && H.some(x => x.cls === 'epf'))));
   if(hasH && manualDup.length) flags.push(`ℹ️ <span>Your holdings now count towards <b>Net worth</b> automatically. You also have ${manualDup.map(a => `“${esc(a.name)}”`).join(', ')} typed in there by hand. Remove ${manualDup.length === 1 ? 'it' : 'them'} on the Spending page so nothing is counted twice.</span>`);
   $('ivFlags').innerHTML = flags.map(f => `<div class="flag">${f}</div>`).join('');
 
@@ -3420,7 +3422,7 @@ function openIvList(spec, q){
   const row = h => {
     const g = h.costOk && h.invested > 0 ? h.value - h.invested : null;
     return `<div class="hold" data-hold="${h.i}" role="button" tabindex="0">
-      <div class="nm">${esc(h.name)}<span class="meta">${esc(h.account)}${h.qty ? ` · ${+h.qty.toFixed(3)} ${h.cls === 'mf' ? 'units' : 'shares'}` : ''}${h.costOk && h.invested ? ` · cost ${money(h.invested)}` : ''}</span></div>
+      <div class="nm">${esc(h.name)}<span class="meta">${esc(h.account)}${h.qty ? ` · ${+h.qty.toFixed(3)} ${h.cls === 'mf' ? 'units' : h.cls === 'gold' ? 'g' : 'shares'}` : ''}${h.costOk && h.invested ? ` · cost ${money(h.invested)}` : ''}</span></div>
       <div class="v">${money(h.value)}<span class="g ${g == null ? '' : g >= 0 ? 'up-g' : 'dn-g'}">${!h.costOk ? '<span class="costq">add cost</span>' : g == null ? '' : `${signMoney(g)} · ${g >= 0 ? '+' : '−'}${pctTxt(Math.abs(g / h.invested))}`}</span></div></div>`;
   };
   $('gsBody').innerHTML = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:4px"><h2 id="gsTitle" style="flex:1;margin:0;font-size:18px">${title}</h2><button class="btn ghost" id="gsClose" aria-label="Close">✕</button></div>
@@ -3456,8 +3458,26 @@ function openHold(i){
       <div class="full hint" id="hHint" style="line-height:1.5"></div>
       <div class="full row2" style="justify-content:space-between">${i != null ? '<button type="button" class="btn danger" id="hDel">Remove</button>' : '<span></span>'}<button class="btn primary">Save</button></div>
     </form>`;
-  const hint = () => { $('hHint').innerHTML = INV.CLASS[$('hCls').value].ccy === 'USD' ? '💵 Enter rupee amounts: what you paid in ₹ including the conversion, and today\'s value in ₹. Or add your INDmoney statement instead and it converts for you.' : 'For anything in your CAS, adding the CAS is easier than typing. Use this for things the CAS doesn’t cover.'; };
-  $('hCls').onchange = () => { const k = $('hCls').value; if(INV.CLASS[k].ccy === 'USD' && $('hAcct').value === 'Groww') $('hAcct').value = 'INDmoney US'; hint(); };
+  // the form speaks the language of the kind chosen: grams for gold, passbook figures for EPF
+  const lbl = (id, t) => { $(id).closest('label').firstChild.textContent = t; };
+  const hint = () => {
+    const k = $('hCls').value, gold = k === 'gold', epf = k === 'epf';
+    lbl('hQty', gold ? 'Weight (grams) ' : 'Quantity '); $('hQty').placeholder = gold ? 'e.g. 20' : 'shares or units';
+    lbl('hInv', epf ? 'Total contributed (₹)' : 'Invested (₹)'); $('hInv').placeholder = epf ? 'yours + employer’s, from the passbook' : gold ? 'what you paid, without making charges' : 'what you paid in total';
+    lbl('hVal', epf ? 'Current balance (₹)' : 'Current value (₹)');
+    $('hCode').closest('label').classList.toggle('hidden', gold || epf); $('hQty').closest('label').classList.toggle('hidden', epf);
+    $('hName').placeholder = gold ? 'e.g. Gold coins, Jewellery (22K)' : epf ? 'e.g. EPF – current employer' : 'e.g. HDFC Bank, Parag Parikh Flexi Cap, Apple';
+    $('hHint').innerHTML = gold ? '🪙 For the value, use today’s rate per gram × weight (22K jewellery is worth about 91.6% of the 24K rate). Count only the gold, not stones or making charges. Update it now and then, since gold prices move.'
+      : epf ? '🏛️ Both figures are in your EPFO passbook (UAN member portal or the UMANG app): the balance is the total, and contributions are the employee + employer shares without interest. The difference shows as your gain. Update it once a year after interest is credited.'
+      : INV.CLASS[k].ccy === 'USD' ? '💵 Enter rupee amounts: what you paid in ₹ including the conversion, and today’s value in ₹. Or add your INDmoney statement instead and it converts for you.' : 'For anything in your CAS, adding the CAS is easier than typing. Use this for things the CAS doesn’t cover.';
+  };
+  $('hCls').onchange = () => {
+    const k = $('hCls').value, a = $('hAcct');
+    if(INV.CLASS[k].ccy === 'USD' && a.value === 'Groww') a.value = 'INDmoney US';
+    if(k === 'gold' && /Groww|INDstocks|INDmoney|EPFO/.test(a.value)) a.value = 'At home';
+    if(k === 'epf') a.value = 'EPFO';
+    hint();
+  };
   hint();
   $('gsheet').dataset.hi = i != null ? i : 'new';
   $('gsheet').classList.remove('hidden');

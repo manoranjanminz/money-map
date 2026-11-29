@@ -7,10 +7,12 @@ const INV = (() => {
     {k: 'in_etf', n: 'Indian ETFs', e: '📦', ccy: 'INR', single: false},
     {k: 'us_stock', n: 'US stocks', e: '🇺🇸', ccy: 'USD', single: true},
     {k: 'us_etf', n: 'US ETFs', e: '🌎', ccy: 'USD', single: false},
-    {k: 'other', n: 'Other', e: '🪙', ccy: 'INR', single: false},
+    {k: 'gold', n: 'Gold', e: '🪙', ccy: 'INR', single: false},
+    {k: 'epf', n: 'EPF / PF', e: '🏛️', ccy: 'INR', single: false},
+    {k: 'other', n: 'Other', e: '📁', ccy: 'INR', single: false},
   ];
   const CLASS = Object.fromEntries(CLASSES.map(c => [c.k, c]));
-  const ACCOUNTS = ['Groww', 'INDstocks', 'INDmoney US', 'Other'];
+  const ACCOUNTS = ['Groww', 'INDstocks', 'INDmoney US', 'At home', 'Bank locker', 'EPFO', 'Other'];
   const num = v => { const n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(/[₹$,\s]/g, '')); return isFinite(n) ? n : 0; };
   const norm = s => String(s || '').toLowerCase().replace(/\b(ltd|limited|inc|corp|corporation|plc|the)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
 
