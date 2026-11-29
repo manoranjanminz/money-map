@@ -21,11 +21,11 @@ test('Kotak single amount + Dr/Cr column', () => {
 });
 
 test('SBI Excel: TFR codes, details in Ref column, account holder', () => {
-  const rows = [['Account Name', ':', 'MR MANORANJAN MINZ'], ['Txn Date', 'Value Date', 'Description', 'Ref No./Cheque No.', 'Debit', 'Credit', 'Balance'],
+  const rows = [['Account Name', ':', 'MR TEST HOLDER'], ['Txn Date', 'Value Date', 'Description', 'Ref No./Cheque No.', 'Debit', 'Credit', 'Balance'],
     ['1 Oct 2026', '1 Oct 2026', 'DEP TFR', 'UPI/CR/5123/PRIYA SHARMA/HDFC/priya@okhdfcbank', '', '1,400.00', '10,000.00'],
     ['2 Oct 2026', '2 Oct 2026', 'WDL TFR UPI/DR/5124/BUNDL TECHNOLOGIES/YESB/swiggy@yesbank', '', '420.00', '', '9,580.00']];
   const r = c.rowsToTxns(rows);
-  assert.strictEqual(r.holder, 'MR MANORANJAN MINZ');
+  assert.strictEqual(r.holder, 'MR TEST HOLDER');
   assert.strictEqual(c.merchantOf(r.txns[0].desc), 'Priya Sharma');
   assert.strictEqual(c.merchantOf(r.txns[1].desc), 'Swiggy');
 });
