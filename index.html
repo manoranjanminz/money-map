@@ -389,7 +389,6 @@ td.desc{cursor:pointer}
     <div class="spacer"></div>
     <button class="btn hidden" id="btnInstall">📲 Install<span class="lbl"> app</span></button>
     <button class="btn ghost" id="btnSettings" aria-label="Settings">⚙️<span class="lbl"> Settings</span></button>
-    <button class="btn ghost hidden" id="btnClear">Clear<span class="lbl"> data</span></button>
   </header>
   <div class="viewrow">
     <div class="seg viewsw" id="viewSw" role="tablist" aria-label="Section">
@@ -542,7 +541,8 @@ td.desc{cursor:pointer}
       <table><tbody id="rows"></tbody></table>
       <div class="more" id="more"></div>
     </div>
-    <footer>🔒 Your statements are read on this device only and saved in this browser. Use “Clear data” to remove them.</footer>
+    <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn danger" id="btnClear" style="font-size:13px">🗑 Clear spending data</button></div>
+    <footer>🔒 Your statements are read on this device only and saved in this browser.</footer>
   </section>
 
   <!-- Investments -->
@@ -581,8 +581,9 @@ td.desc{cursor:pointer}
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><h2 id="setTitle" style="flex:1;margin:0;font-size:18px">Settings</h2><button class="btn ghost" id="setClose" aria-label="Close">✕</button></div>
     <section>
       <h3>💾 Backup &amp; restore</h3>
-      <p class="hint">Your data is stored only in this browser on this device. Download a backup now and then. It contains all your transactions and every category choice, so you can restore it on another phone or computer.</p>
-      <div class="row2"><button class="btn primary" id="btnBackup">Download backup</button><button class="btn" id="btnRestore">Restore from backup</button></div>
+      <p class="hint">Your data is stored only in this browser on this device. Download a backup now and then. A full backup contains all your transactions, every category choice and your investments, so you can restore it on another phone or computer.</p>
+      <div class="row2"><button class="btn primary" id="btnBackup">Back up everything</button><button class="btn" id="btnBackupSp">Spending only</button><button class="btn" id="btnBackupIv">Investments only</button></div>
+      <div class="row2"><button class="btn" id="btnRestore">Restore from backup</button><span class="hint">Restoring replaces only what's in the file: a spending backup leaves your investments alone, and the other way round.</span></div>
       <div class="hint" id="backupInfo" style="margin-top:8px"></div>
     </section>
     <section>
@@ -633,7 +634,7 @@ td.desc{cursor:pointer}
     <section>
       <h3>📦 Storage</h3>
       <div class="hint" id="storeInfo"></div>
-      <div class="row2"><button class="btn danger" id="btnClear2">Clear data…</button></div>
+      <div class="row2"><button class="btn danger" id="btnClear2">Clear spending data…</button><button class="btn danger" id="btnClear3">Clear investments…</button></div>
     </section>
   </div>
 </div>
@@ -2235,7 +2236,6 @@ function render(){
   $('empty').classList.toggle('hidden', has || iv);
   $('dash').classList.toggle('hidden', !has || iv);
   $('btnAdd').classList.toggle('hidden', !has || iv);
-  $('btnClear').classList.toggle('hidden', !has || iv);
   $('btnAddInv').classList.toggle('hidden', !iv);
   if(iv) return renderInvest();
   if(!has) return;
@@ -3684,19 +3684,41 @@ async function offerFile(filename, data){
   }catch(e){ toast('Downloads aren’t available in this view.'); return false; }
 }
 const today = () => new Date().toISOString().slice(0, 10);
-$('btnBackup').onclick = async () => {
-  const snap = snapshot(); snap.lastBackup = new Date().toISOString();
-  if(await offerFile(`money-map-backup-${today()}.json`, JSON.stringify(snap))){ S.lastBackup = snap.lastBackup; save(); renderSettings(); renderNag(); toast('Backup saved. Keep it somewhere safe (e.g. Google Drive).'); }
-};
+// part: 'all' | 'spend' | 'invest'. A spending backup leaves out investments; an investments backup has only them.
+async function backup(part){
+  const snap = snapshot(); snap.lastBackup = new Date().toISOString(); snap.part = part;
+  if(part === 'spend') delete snap.inv;
+  const data = part === 'invest' ? {v: 2, part, savedAt: snap.savedAt, inv: snap.inv} : snap;
+  const name = {all: 'backup', spend: 'spending', invest: 'investments'}[part];
+  if(await offerFile(`money-map-${name}-${today()}.json`, JSON.stringify(data))){
+    if(part !== 'invest'){ S.lastBackup = snap.lastBackup; save(); renderSettings(); renderNag(); }
+    toast(`${part === 'all' ? 'Backup' : part === 'spend' ? 'Spending backup' : 'Investments backup'} saved. Keep it somewhere safe (e.g. Google Drive).`);
+  }
+}
+$('btnBackup').onclick = () => backup('all');
+$('btnBackupSp').onclick = () => backup('spend');
+$('btnBackupIv').onclick = () => backup('invest');
 const openRestore = () => $('restoreFile').click();
 $('btnRestore').onclick = openRestore; $('btnRestore0').onclick = openRestore;
 $('restoreFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if(!f) return;
   let d; try{ d = JSON.parse(await f.text()); }catch(err){ toast('That file isn’t a Money Map backup.'); return; }
-  if(!d || !Array.isArray(d.txns)){ toast('That file isn’t a Money Map backup.'); return; }
+  const hasSp = d && Array.isArray(d.txns), hasIvKey = d && d.inv && typeof d.inv === 'object';
+  if(!hasSp && !hasIvKey){ toast('That file isn’t a Money Map backup.'); return; }
+  if(!hasSp){   // investments-only backup: replace investments, leave spending alone
+    const n = (d.inv.holdings || []).length;
+    const goIv = () => { const before = JSON.parse(JSON.stringify(S.inv)); S.inv = invData(d.inv); if(Object.keys(S.inv.src).length) invRebuild(); save(); closeSettings(); showStatus(''); setView('invest');
+      toast(`Restored ${n} holding${n === 1 ? '' : 's'}; spending untouched`, {label: 'Undo', fn: () => { S.inv = invData(before); save(); render(); toast('Back to how it was before the restore'); }}); };
+    if(!S.inv.holdings.length) return goIv();
+    closeSettings(); setView('invest');
+    $('ivAttn').insertAdjacentHTML('beforebegin', `<div class="card panel" id="ivRs" style="margin:0 0 14px;max-width:none"><b>Restore these investments?</b><div class="hint" style="margin:4px 0 10px">The file has ${n} holding${n === 1 ? '' : 's'}${d.savedAt ? ` (saved ${new Date(d.savedAt).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'})})` : ''}. It replaces your current investments; spending isn't touched. You can undo it straight after.</div>
+      <div class="row2"><button class="btn primary" id="ivRsYes">Restore</button><button class="btn ghost" id="ivRsNo">Cancel</button></div></div>`);
+    $('ivRsYes').onclick = () => { $('ivRs').remove(); goIv(); }; $('ivRsNo').onclick = () => $('ivRs').remove();
+    return;
+  }
   // a backup from before Investments existed (or with none in it) must not wipe the investments you have now
   const hasInv = x => x && x.inv && ((x.inv.holdings || []).length || Object.keys(x.inv.src || {}).length);
-  const keepInv = !hasInv(d) && hasInv({inv: S.inv});
+  const keepInv = (d.part === 'spend' || !hasInv(d)) && hasInv({inv: S.inv});
   const go = () => {
     const before = snapshot(), mine = S.inv;
     applyData(d);
@@ -3760,7 +3782,8 @@ function setMonthStart(d){
 $('msSel').onchange = e => setMonthStart(+e.target.value);
 document.addEventListener('change', e => { if(e.target.name !== 'salMode') return; S.salMode = e.target.value; S.month = 'all'; save(); render(); toast(S.salMode === 'spend' ? 'Each salary now counts for the month you spend it in.' : 'Each salary now counts for the month you earned it.'); });
 document.addEventListener('click', e => { if(e.target.id === 'msUse') setMonthStart(suggestMonthStart()); });
-$('btnClear2').onclick = () => { closeSettings(); $('btnClear').click(); }; $('setClose').onclick = closeSettings;
+$('btnClear2').onclick = () => { closeSettings(); if(S.view !== 'spend') setView('spend'); $('btnClear').click(); };
+$('btnClear3').onclick = () => { closeSettings(); if(S.view !== 'invest') setView('invest'); setTimeout(() => { ivClearAsk(); $('ivClr').scrollIntoView({behavior: 'smooth', block: 'center'}); }, 50); }; $('setClose').onclick = closeSettings;
 $('settings').addEventListener('click', e => { if(e.target.id === 'settings') closeSettings(); });
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && !$('settings').classList.contains('hidden')) closeSettings(); });
 function renderNag(){
@@ -3821,6 +3844,7 @@ $('btnAdd').onclick = () => openAdd();
 $('file').onchange = e => { handleFiles(e.target.files); e.target.value = ''; };
 $('btnSample').onclick = () => { merge(rowsToTxns(parseCSV(sampleCSV())).txns); save(); render(); toast('Loaded 3 months of sample data — clear it any time'); };
 $('btnClear').onclick = () => {
+  setTimeout(() => window.scrollTo({top: 0, behavior: 'smooth'}), 30);
   const nRules = Object.keys(S.rules).length + Object.keys(S.reviewed).length + Object.keys(S.overrides).length;
   showStatus(`<b>Clear your transactions?</b>
     <div class="hint" style="margin:4px 0 10px">Your category choices${nRules ? ` (${nRules} saved)` : ''} are kept, so when you upload statements again — Excel or PDF — they’re sorted the same way automatically.</div>
