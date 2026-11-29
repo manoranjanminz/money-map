@@ -29,6 +29,7 @@ const INV = (() => {
       costOk: h.costOk !== false, note: h.note || '', key: h.key || '', folio: h.folio || '',
       ...(h.valueUsd != null ? {valueUsd: num(h.valueUsd), costUsd: num(h.costUsd), fx: num(h.fx), fxCost: num(h.fxCost)} : {}),
       ...(Array.isArray(h.lots) ? {lots: h.lots} : {}),
+      ...(h.stmtValue != null ? {stmtValue: num(h.stmtValue), stmtAsOf: h.stmtAsOf || null, price: num(h.price), priced: h.priced || ''} : {}),
     };
   }
   // The same company or fund held in two accounts (e.g. Groww and INDstocks) is one position.

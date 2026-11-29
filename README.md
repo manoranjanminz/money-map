@@ -17,6 +17,8 @@ Once installed it opens full-screen and works offline.
 ## Investments
 Switch to **📈 Investments** at the top to see your portfolio: total value, what you invested and your gain, how it's spread (by kind, by account, rupee vs dollar), and your biggest positions, with single companies above your chosen limit flagged. The same company held in two accounts (e.g. Groww and INDstocks, matched by ISIN) counts as one position. Add your statements and holdings fill in by themselves: the **CDSL CAS** (all demat holdings and mutual fund folios, with values), **Groww** stock and mutual fund order histories (what you paid and when), and the **INDmoney US** monthly statement and trades report (US holdings, converted to rupees at the monthly average rate). Splits, bonuses and mergers are matched up where the numbers allow; anything the files can't explain is marked *cost?* so you can fill it in. You can still type holdings in by hand. Your holdings total feeds into Net worth automatically.
 
+**Latest prices:** a scheduled job (`.github/workflows/prices.yml`, `tools/prices.py`) publishes every weekday evening the closing price of every NSE-listed share/ETF and every mutual fund NAV (AMFI), keyed by ISIN, to the `prices` branch. It covers the whole market, so it reveals nothing about anyone's holdings. The app revalues your holdings from it; US stocks use live Finnhub quotes with your own free key, stored only on your device.
+
 ## What it understands
 - SBI, HDFC, Kotak and similar layouts: `WDL TFR` / `DEP TFR` codes, wrapped PDF rows, Excel exports that are really text files.
 - UPI narrations, company legal names (Bundl → Swiggy, Kiranakart → Zepto, ANI → Ola), shop QR codes vs. people.

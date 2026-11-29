@@ -373,6 +373,10 @@ td.desc{cursor:pointer}
 .src{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border);font-size:14px}
 .src:last-child{border-bottom:0}
 .src .meta{color:var(--muted);font-size:12px}
+.src > div{min-width:0}
+#ivPrices .src{grid-template-columns:24px 1fr}
+#ivPrices .src > span:last-child{display:none}
+#ivPrices .pw input{min-width:0;flex:1}
 .src.todo{color:var(--text-2)}
 .src.todo b{font-weight:500}
 .costq{color:var(--warn);font-weight:600}
@@ -569,6 +573,8 @@ td.desc{cursor:pointer}
       <h2>Your statements</h2><p class="sub">Your holdings fill in from these. Each month, add the newest CAS and US statement with <b>📥 Add</b> at the top. Files are read on this device and never uploaded.</p>
       <div id="ivPw"></div>
       <div id="ivSrc"></div>
+      <div class="hgroup" style="padding-top:16px"><span>Latest prices</span><span></span></div>
+      <div id="ivPrices"></div>
       <div id="ivManual"></div>
       <div class="hint" style="margin-top:10px">Gold, EPF, or anything not in a statement? <button class="btn ghost" id="btnHoldAdd" style="font-size:13px;padding:3px 8px">+ Add it by hand</button></div>
       <div id="ivClr" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:flex-end"><button class="btn danger" id="btnIvClear" style="font-size:13px">🗑 Clear investments</button></div>
@@ -1379,6 +1385,7 @@ const INV = (() => {
       costOk: h.costOk !== false, note: h.note || '', key: h.key || '', folio: h.folio || '',
       ...(h.valueUsd != null ? {valueUsd: num(h.valueUsd), costUsd: num(h.costUsd), fx: num(h.fx), fxCost: num(h.fxCost)} : {}),
       ...(Array.isArray(h.lots) ? {lots: h.lots} : {}),
+      ...(h.stmtValue != null ? {stmtValue: num(h.stmtValue), stmtAsOf: h.stmtAsOf || null, price: num(h.price), priced: h.priced || ''} : {}),
     };
   }
   // The same company or fund held in two accounts (e.g. Groww and INDstocks) is one position.
@@ -1851,7 +1858,30 @@ const IMP = (() => {
     return {holdings: H, issues};
   }
 
-  return {FX, fxFor, day, titleCase, cleanCasName, cleanFundName, cleanUsName, similarity, detectSheet, detectPdf, parseGrowwStocks, parseGrowwMF, parseUsTrades, parseCAS, parseUsStatement, fifo, simulate, newestLots, CORP, splitFactor, costFromStockOrders, build};
+  // Revalue imported holdings with newer prices: Indian shares/ETFs/funds by ISIN (daily close / NAV),
+  // US holdings by ticker (live quote, converted at the latest rupee rate). Quantities and costs stay from the statements.
+  // live: {in: {ISIN: [price, 'YYYY-MM-DD']}, us: {TICKER: [price, 'YYYY-MM-DD']}, fx: {rate, date}}
+  function applyPrices(holdings, live){
+    if(!live) return holdings;
+    const inP = live.in || {}, usP = live.us || {}, fx = live.fx && live.fx.rate > 0 ? live.fx : null;
+    return holdings.map(h => {
+      if(h.src === 'cas' && h.isin && inP[h.isin] && h.qty > 0){
+        const [px, d] = inP[h.isin];
+        if(!(px > 0) || (h.asOf && d < h.asOf)) return h;
+        return {...h, stmtValue: h.stmtValue != null ? h.stmtValue : h.value, stmtAsOf: h.stmtAsOf || h.asOf, value: Math.round(h.qty * px * 100) / 100, price: px, asOf: d, priced: h.isin.startsWith('INF') && !/ETF|BEES/i.test(h.name) ? 'NAV' : 'close'};
+      }
+      if(h.src === 'us' && h.symbol && h.qty > 0 && (usP[h.symbol] || fx)){
+        const q = usP[h.symbol], rate = fx ? fx.rate : h.fx, pxUsd = q ? q[0] : h.valueUsd / h.qty;
+        if(!(pxUsd > 0)) return h;
+        const d = q ? q[1] : h.asOf;
+        if(h.asOf && d < h.asOf) return h;
+        return {...h, stmtValue: h.stmtValue != null ? h.stmtValue : h.value, stmtAsOf: h.stmtAsOf || h.asOf, valueUsd: Math.round(h.qty * pxUsd * 100) / 100, value: Math.round(h.qty * pxUsd * rate * 100) / 100, price: pxUsd, fx: rate, asOf: q ? d : h.asOf, priced: q ? 'live' : h.priced};
+      }
+      return h;
+    });
+  }
+
+  return {applyPrices, FX, fxFor, day, titleCase, cleanCasName, cleanFundName, cleanUsName, similarity, detectSheet, detectPdf, parseGrowwStocks, parseGrowwMF, parseUsTrades, parseCAS, parseUsStatement, fifo, simulate, newestLots, CORP, splitFactor, costFromStockOrders, build};
 })();
 if(typeof module !== 'undefined') module.exports = IMP;
 </script>
@@ -1864,7 +1894,7 @@ const fmt2 = new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR', m
 const money = v => fmt.format(Math.round(v));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-let S = {txns: [], rules: {}, reviewed: {}, overrides: {}, budgets: {}, monthStart: 1, year: 'all', month: 'all', cat: null, q: '', limit: 60, inv: {holdings: [], limit: 0.15, history: [], src: {}, ovr: {}}, view: (() => { try{ return localStorage.getItem('mm.view') === 'invest' ? 'invest' : 'spend'; }catch(e){ return 'spend'; } })(), ivAl: 'cls', ivOpen: {}};
+let S = {txns: [], rules: {}, reviewed: {}, overrides: {}, budgets: {}, monthStart: 1, year: 'all', month: 'all', cat: null, q: '', limit: 60, inv: {holdings: [], limit: 0.15, history: [], src: {}, ovr: {}, live: {in: {}, us: {}, fx: null, at: {}}}, view: (() => { try{ return localStorage.getItem('mm.view') === 'invest' ? 'invest' : 'spend'; }catch(e){ return 'spend'; } })(), ivAl: 'cls', ivOpen: {}};
 
 /* ---------- storage: IndexedDB (large, durable), with localStorage as fallback ---------- */
 const IDB = (() => {
@@ -3224,12 +3254,13 @@ const SRC_KINDS = {
 function invData(d){
   d = d && typeof d === 'object' ? d : {};
   return {holdings: Array.isArray(d.holdings) ? d.holdings.map(INV.clean) : [], limit: +d.limit > 0 && +d.limit < 1 ? +d.limit : 0.15, history: Array.isArray(d.history) ? d.history : [],
-    src: d.src && typeof d.src === 'object' ? d.src : {}, ovr: d.ovr && typeof d.ovr === 'object' ? d.ovr : {}};
+    src: d.src && typeof d.src === 'object' ? d.src : {}, ovr: d.ovr && typeof d.ovr === 'object' ? d.ovr : {},
+    live: d.live && typeof d.live === 'object' ? d.live : {in: {}, us: {}, fx: null, at: {}}};
 }
 // imported holdings are always rebuilt from the saved statements, so adding a newer file or fixing a cost updates everything consistently
 function invRebuild(){
   const b = IMP.build(S.inv.src, S.inv.ovr);
-  S.inv.holdings = S.inv.holdings.filter(h => h.src === 'manual').concat(b.holdings.map(INV.clean));
+  S.inv.holdings = S.inv.holdings.filter(h => h.src === 'manual').concat(IMP.applyPrices(b.holdings, S.inv.live).map(INV.clean));
   invRecord();
 }
 const IV_COLOR = {in_stock: 'var(--c1)', mf: 'var(--c2)', in_etf: 'var(--c3)', us_stock: 'var(--c4)', us_etf: 'var(--c5)', epf: 'var(--c6)', gold: 'var(--c7)', other: 'var(--c8)'};
@@ -3245,10 +3276,70 @@ function invRecord(){
   if(H.length && H[H.length - 1].date === day) H[H.length - 1] = e; else H.push(e);
   if(H.length > 400) H.splice(0, H.length - 400);
 }
-function setView(v){ S.view = v; try{ localStorage.setItem('mm.view', v); }catch(e){} render(); window.scrollTo(0, 0); }
+function setView(v){ S.view = v; try{ localStorage.setItem('mm.view', v); }catch(e){} render(); window.scrollTo(0, 0); if(v === 'invest') refreshPrices(); }
 $('viewSw').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if(b && b.dataset.view !== S.view) setView(b.dataset.view); });
 $('ivAllocSeg').addEventListener('click', e => { const b = e.target.closest('[data-al]'); if(b){ S.ivAl = b.dataset.al; renderInvest(); } });
 $('ivLimit').onchange = () => { S.inv.limit = +$('ivLimit').value; save(); renderInvest(); };
+
+/* ---------- latest prices ----------
+   Indian shares, ETFs and funds: the daily file the repository's "Daily prices" job publishes (every listed share and fund,
+   so it says nothing about what you own). US: live quotes from Finnhub with your own free key, kept only on this device.
+   Rupee rate: ECB reference rate via frankfurter. Only the prices for your own holdings are kept. */
+const PRICE_URL = (() => {
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/), repo = location.pathname.split('/').filter(Boolean)[0];
+  return `https://raw.githubusercontent.com/${m ? m[1] : 'manoranjanminz'}/${m && repo ? repo : 'money-map'}/prices/in.json`;
+})();
+const fhKey = () => { try{ return localStorage.getItem('mm.finnhub') || ''; }catch(e){ return ''; } };
+let pricing = false;
+async function getJSON(url){ const r = await fetch(url, {cache: 'no-store'}); if(!r.ok) throw new Error(r.status); return r.json(); }
+async function refreshPrices(force){
+  const H = S.inv.holdings; if(pricing || !H.some(x => x.src !== 'manual')) return;
+  const L = S.inv.live, at = L.at || (L.at = {}), now = Date.now(), errs = [];
+  pricing = true; renderPriceStatus();
+  try{
+    // India: the published file changes once a day; check at most every 3 hours
+    const isins = [...new Set(((S.inv.src.cas || {}).holdings || []).map(x => x.isin))];
+    if(isins.length && (force || !at.in || now - at.in > 3 * 36e5)){
+      try{ const d = await getJSON(PRICE_URL); L.in = {}; for(const k of isins) if(d.p[k]) L.in[k] = d.p[k]; L.inAsOf = d.asOf; at.in = now; }
+      catch(e){ errs.push('Indian prices'); }
+    }
+    const syms = ((S.inv.src.us || {}).holdings || []).map(x => x.symbol);
+    if(syms.length && (force || !at.fx || now - at.fx > 6 * 36e5)){
+      try{ let d; try{ d = await getJSON('https://api.frankfurter.app/latest?from=USD&to=INR'); }catch(e){ d = await getJSON('https://api.frankfurter.dev/v1/latest?base=USD&symbols=INR'); }
+        if(d.rates && d.rates.INR) L.fx = {rate: +d.rates.INR.toFixed(4), date: d.date}; at.fx = now; }
+      catch(e){ errs.push('dollar rate'); }
+    }
+    const key = fhKey();
+    if(syms.length && key && (force || !at.us || now - at.us > 10 * 6e4)){
+      const us = {}; let bad = 0;
+      for(let i = 0; i < syms.length; i += 8){   // a few at a time, well inside the free limit of 60 a minute
+        await Promise.all(syms.slice(i, i + 8).map(async sym => {
+          try{ const q = await getJSON(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(sym)}&token=${encodeURIComponent(key)}`);
+            if(q && q.c > 0) us[sym] = [q.c, isoDay(new Date((q.t || now / 1000) * 1000))]; else bad++; }
+          catch(e){ bad++; }
+        }));
+      }
+      if(Object.keys(us).length){ L.us = us; at.us = now; L.usMissing = bad; } else errs.push('US quotes (check your Finnhub key)');
+    }
+  } finally { pricing = false; }
+  L.err = errs.join(', ');
+  invRebuild(); save();
+  render();
+}
+function renderPriceStatus(){
+  if(!$('ivPrices')) return;
+  const L = S.inv.live || {}, at = L.at || {}, hasUs = !!S.inv.src.us, key = fhKey();
+  const t = ms => ms ? new Date(ms).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '';
+  const ia = L.inAsOf || {};
+  $('ivPrices').innerHTML = `<div class="src"><span>${L.in && Object.keys(L.in).length ? '✅' : '○'}</span><div><b>Indian shares, ETFs and funds</b><div class="meta">${L.in && Object.keys(L.in).length ? `Closing prices of ${dShort(ia.nse || ia.bse)} (${ia.nse ? 'NSE' : 'BSE'}), fund NAVs of ${dShort(ia.amfi)} · checked ${t(at.in)}` : 'Updated every weekday evening from NSE and AMFI.'}</div></div><span></span></div>
+    ${hasUs ? `<div class="src"><span>${L.us && Object.keys(L.us).length && key ? '✅' : '○'}</span><div><b>US stocks</b><div class="meta">${key ? (L.us && Object.keys(L.us).length ? `Live quotes from Finnhub · ${t(at.us)}${L.usMissing ? ` · ${L.usMissing} not found` : ''}` : 'Waiting for the first quotes…') : 'Add a free Finnhub key for live US prices. Until then US values come from your monthly INDmoney statement.'}${L.fx ? ` · ₹${L.fx.rate}/$ (${dShort(L.fx.date)})` : ''}</div>
+      <form class="pw" id="fhForm" style="margin-top:6px"><input id="fhKey" type="password" autocomplete="off" placeholder="${key ? 'Key saved. Paste a new one to replace it' : 'Paste your Finnhub API key'}" aria-label="Finnhub API key"><button class="btn">${key ? 'Replace' : 'Save'}</button>${key ? '<button type="button" class="btn ghost" id="fhDel">Remove</button>' : ''}</form>
+      ${key ? '' : '<div class="hint" style="margin-top:4px">Get one free in a minute at <a href="https://finnhub.io/register" target="_blank" rel="noopener">finnhub.io/register</a>, then copy the API key from your dashboard. It stays on this device only.</div>'}</div><span></span></div>` : ''}
+    <div class="row2" style="justify-content:flex-end"><span class="hint" style="flex:1">${L.err ? `⚠️ Couldn’t get ${esc(L.err)}. Showing the last prices.` : ''}</span><button class="btn" id="btnPx" style="font-size:13px" ${pricing ? 'disabled' : ''}>${pricing ? 'Updating…' : '↻ Update prices'}</button></div>`;
+  $('btnPx').onclick = () => refreshPrices(true);
+  if($('fhForm')) $('fhForm').onsubmit = e => { e.preventDefault(); const v = $('fhKey').value.trim(); if(!v) return; try{ localStorage.setItem('mm.finnhub', v); }catch(err){} refreshPrices(true); toast('Key saved on this device'); };
+  if($('fhDel')) $('fhDel').onclick = () => { try{ localStorage.removeItem('mm.finnhub'); }catch(e){} S.inv.live.us = {}; invRebuild(); save(); renderInvest(); toast('Key removed'); };
+}
 
 /* reading statements: the password lives only in memory for this session */
 let invPw = null, invLocked = [];
@@ -3401,7 +3492,7 @@ function renderInvest(){
     <div class="stat"><div class="label">📈 Portfolio value</div><div class="value">${money(s.value)}</div><div class="note">${prev && prev.value !== Math.round(s.value) ? `${signMoney(s.value - prev.value)} since ${dShort(prev.date)}` : `${s.count} position${s.count === 1 ? '' : 's'} in ${nAcct} account${nAcct === 1 ? '' : 's'}`}</div></div>
     <div class="stat"><div class="label">💰 Invested</div><div class="value">${money(s.invested)}</div><div class="note">${s.unknownCount ? `Cost of ${s.unknownCount} holding${s.unknownCount === 1 ? '' : 's'} not known yet` : 'What you put in, at cost'}</div></div>
     <div class="stat"><div class="label">${s.gain >= 0 ? '🟢' : '🔴'} Gain</div><div class="value" style="color:${s.gain < 0 ? 'var(--bad)' : 'var(--good)'}">${signMoney(s.gain)}</div><div class="note">${s.gainPct == null ? 'Add what you invested to see this' : `${pctTxt(s.gainPct)} overall${s.unknownCount ? ` · leaves out ${money(s.unknownValue)} with unknown cost` : ' · not yet adjusted for when you invested'}`}</div></div>
-    <div class="stat"><div class="label">🗓️ Values as of</div><div class="value" style="font-size:18px;margin-top:8px">${s.newest ? dShort(s.newest) : '–'}</div><div class="note">${stale ? `⚠️ Some values are from ${dShort(s.oldest)}. Add newer statements for a true picture.` : s.oldest && s.oldest !== s.newest ? `Oldest value: ${dShort(s.oldest)}` : 'All values from the same day'}</div></div>` : '';
+    <div class="stat"><div class="label">🗓️ Prices as of</div><div class="value" style="font-size:18px;margin-top:8px">${s.newest ? dShort(s.newest) : '–'}</div><div class="note">${stale ? `⚠️ Some values are from ${dShort(s.oldest)}. Add newer statements for a true picture.` : s.oldest && s.oldest !== s.newest ? `Oldest value: ${dShort(s.oldest)}` : 'All values from the same day'}</div></div>` : '';
 
   // things worth your attention
   const flags = [];
@@ -3462,6 +3553,7 @@ function renderInvest(){
   if($('btnHoldAdd2')) $('btnHoldAdd2').onclick = () => openHold(null);
   if($('btnInvFiles2')) $('btnInvFiles2').onclick = () => $('ivFile').click();
   renderSources();
+  renderPriceStatus();
   renderManual();
   renderIvClear();
 }
@@ -3553,7 +3645,8 @@ function openImported(i){
       <span>Account</span><span>${esc(h.account)}${h.folio ? ' · folio ' + esc(h.folio) : ''}</span>
       <span>${h.isin ? 'ISIN' : 'Ticker'}</span><span>${esc(h.isin || h.symbol || '')}</span>
       <span>Holding</span><span>${+h.qty.toFixed(6)} ${h.cls === 'mf' ? 'units' : 'shares'}</span>
-      <span>Value</span><span>${money(h.value)}${usd ? ` ($${h.valueUsd.toFixed(2)} at ₹${h.fx}/$)` : ''} · ${src}, ${dShort(h.asOf)}</span>
+      <span>Value</span><span>${money(h.value)}${usd ? ` ($${h.valueUsd.toFixed(2)} at ₹${h.fx}/$)` : ''} · ${h.priced ? `${h.priced === 'NAV' ? 'NAV' : h.priced === 'live' ? 'live price' : 'closing price'} ${usd ? '$' + h.price : '₹' + h.price} on ${dShort(h.asOf)}` : `${src}, ${dShort(h.asOf)}`}</span>
+      ${h.stmtValue != null ? `<span>On statement</span><span>${money(h.stmtValue)} · ${src}, ${dShort(h.stmtAsOf)}</span>` : ''}
       <span>Cost</span><span>${h.costOk ? money(h.invested) : `<span class="costq">${h.invested ? money(h.invested) + ' known, rest missing' : 'not known'}</span>`}${usd ? ` ($${h.costUsd.toFixed(2)} at ₹${h.fxCost}/$ on average)` : ''}</span>
     </div>
     ${h.note ? `<div class="flag">ℹ️ <span>${esc(h.note)}</span></div>` : ''}
@@ -4090,7 +4183,7 @@ function pinForm(needOld, turnOff){
   };
 }
 
-lockGate().then(load).then(render).then(takeShared);
+lockGate().then(load).then(render).then(takeShared).then(() => refreshPrices());
 </script>
 </body>
 </html>

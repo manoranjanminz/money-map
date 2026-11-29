@@ -413,6 +413,29 @@ const IMP = (() => {
     return {holdings: H, issues};
   }
 
-  return {FX, fxFor, day, titleCase, cleanCasName, cleanFundName, cleanUsName, similarity, detectSheet, detectPdf, parseGrowwStocks, parseGrowwMF, parseUsTrades, parseCAS, parseUsStatement, fifo, simulate, newestLots, CORP, splitFactor, costFromStockOrders, build};
+  // Revalue imported holdings with newer prices: Indian shares/ETFs/funds by ISIN (daily close / NAV),
+  // US holdings by ticker (live quote, converted at the latest rupee rate). Quantities and costs stay from the statements.
+  // live: {in: {ISIN: [price, 'YYYY-MM-DD']}, us: {TICKER: [price, 'YYYY-MM-DD']}, fx: {rate, date}}
+  function applyPrices(holdings, live){
+    if(!live) return holdings;
+    const inP = live.in || {}, usP = live.us || {}, fx = live.fx && live.fx.rate > 0 ? live.fx : null;
+    return holdings.map(h => {
+      if(h.src === 'cas' && h.isin && inP[h.isin] && h.qty > 0){
+        const [px, d] = inP[h.isin];
+        if(!(px > 0) || (h.asOf && d < h.asOf)) return h;
+        return {...h, stmtValue: h.stmtValue != null ? h.stmtValue : h.value, stmtAsOf: h.stmtAsOf || h.asOf, value: Math.round(h.qty * px * 100) / 100, price: px, asOf: d, priced: h.isin.startsWith('INF') && !/ETF|BEES/i.test(h.name) ? 'NAV' : 'close'};
+      }
+      if(h.src === 'us' && h.symbol && h.qty > 0 && (usP[h.symbol] || fx)){
+        const q = usP[h.symbol], rate = fx ? fx.rate : h.fx, pxUsd = q ? q[0] : h.valueUsd / h.qty;
+        if(!(pxUsd > 0)) return h;
+        const d = q ? q[1] : h.asOf;
+        if(h.asOf && d < h.asOf) return h;
+        return {...h, stmtValue: h.stmtValue != null ? h.stmtValue : h.value, stmtAsOf: h.stmtAsOf || h.asOf, valueUsd: Math.round(h.qty * pxUsd * 100) / 100, value: Math.round(h.qty * pxUsd * rate * 100) / 100, price: pxUsd, fx: rate, asOf: q ? d : h.asOf, priced: q ? 'live' : h.priced};
+      }
+      return h;
+    });
+  }
+
+  return {applyPrices, FX, fxFor, day, titleCase, cleanCasName, cleanFundName, cleanUsName, similarity, detectSheet, detectPdf, parseGrowwStocks, parseGrowwMF, parseUsTrades, parseCAS, parseUsStatement, fifo, simulate, newestLots, CORP, splitFactor, costFromStockOrders, build};
 })();
 if(typeof module !== 'undefined') module.exports = IMP;

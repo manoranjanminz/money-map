@@ -193,3 +193,20 @@ test('newest purchases cover a fund whose older history is missing', () => {
   assert.strictEqual(r.cost, 600 + 1100 + 250);
   assert.strictEqual(r.lots[0].date, '2026-02-09');
 });
+
+test('newer prices revalue holdings by quantity; older ones are ignored', () => {
+  const H = [
+    {src: 'cas', isin: 'INE000A01011', name: 'Alpha', qty: 10, value: 5000, invested: 4000, asOf: '2026-10-31'},
+    {src: 'cas', isin: 'INF000Y01CD2', name: 'Gamma Fund', qty: 50.5, value: 1010, asOf: '2026-10-31'},
+    {src: 'us', symbol: 'ABCD', name: 'Abcd', qty: 1.5, value: 4300, valueUsd: 45, fx: 95.5, asOf: '2026-10-31'},
+    {src: 'manual', name: 'Gold', cls: 'gold', value: 100000, asOf: '2026-11-01'},
+  ];
+  const out = IMP.applyPrices(H, {in: {INE000A01011: [550, '2026-11-27'], INF000Y01CD2: [19, '2026-10-30']}, us: {ABCD: [32, '2026-11-28']}, fx: {rate: 94, date: '2026-11-27'}});
+  assert.strictEqual(out[0].value, 5500);
+  assert.strictEqual(out[0].stmtValue, 5000);
+  assert.strictEqual(out[0].asOf, '2026-11-27');
+  assert.strictEqual(out[1].value, 1010);               // NAV older than the statement: keep the statement value
+  assert.strictEqual(out[2].value, 1.5 * 32 * 94);
+  assert.strictEqual(out[2].valueUsd, 48);
+  assert.strictEqual(out[3], H[3]);                     // hand-added holdings are left alone
+});
