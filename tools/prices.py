@@ -4,7 +4,10 @@ Writes out/in.json: {"asOf": {...}, "p": {ISIN: [price, "YYYY-MM-DD"]}}
 Also keeps past prices in out/h/<ISIN>.json ({"p": [[YYYYMMDD, price], ...]}) for the growth chart:
 - every NSE share: each trading day of the last ~400 days, month-end closes before that, back to 2019
 - every mutual fund (AMFI NAV history): each day of the last ~120 days, Fridays before that for a year, then month ends
-Prices are as traded (not adjusted for splits or bonuses); the app replays those events itself."""
+Prices are as traded (not adjusted for splits or bonuses); the app replays those events itself.
+Gold: IBJA's published rates per gram by purity (the benchmark Indian jewellers and banks quote), plus how far they
+sit above the world price converted to rupees, so the app can follow the world price live between IBJA updates."""
+import re
 import csv, datetime as dt, glob, io, json, os, sys, time, urllib.request, zipfile
 
 UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36',
@@ -70,6 +73,8 @@ def amfi_day(d):
             if len(isin) == 12 and isin.startswith('IN') and nav > 0: out[isin] = nav
     return out
 
+SYM = {}
+
 def nse():
     for d in recent_days():
         url = f"https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_{d:%Y%m%d}_F_0000.csv.zip"
@@ -81,6 +86,7 @@ def nse():
             isin, px = (r.get('ISIN') or '').strip(), r.get('ClsPric')
             if isin and px and (r.get('SctySrs') or '').strip() in ('EQ', 'BE', 'BZ', 'SM', 'ST'):
                 out[isin] = [round(float(px), 4), d.isoformat()]
+                if (r.get('TckrSymb') or '').strip() == 'GOLDBEES': SYM['GOLDBEES'] = isin
         if out: return out, d.isoformat()
     return {}, None
 
@@ -212,6 +218,20 @@ def history(today_closes, today, today_navs=None):
     json.dump(meta, open('out/h/_meta.json', 'w'))
     print('history:', len(H) - nfund, 'shares,', nfund, 'funds,', fetched, 'past days fetched in', int(time.time() - t0), 's')
 
+def gold():
+    """{"date", "g": {"999": ₹/g, "916": ...}, "prem": IBJA 999 ÷ world price in ₹/g, "etf": Gold BeES ISIN}"""
+    html = get('https://ibjarates.com/').decode('utf-8', 'replace')
+    g = {k: float(v) for k, v in re.findall(r'id="GoldRatesCompare(\d{3})"[^>]*>\s*([\d.]+)\s*<', html)}
+    if not g.get('999'): raise RuntimeError('no IBJA 999 rate on the page')
+    out = {'date': next(recent_days()).isoformat(), 'g': g}
+    try:
+        xau = json.loads(get('https://api.gold-api.com/price/XAU'))['price']
+        fx = json.loads(get('https://open.er-api.com/v6/latest/USD'))['rates']['INR']
+        out['prem'] = round(g['999'] / (xau * fx / 31.1034768), 5); out['xau'] = xau; out['fx'] = fx
+    except Exception as e: print('gold premium', e)
+    if SYM.get('GOLDBEES'): out['etf'] = SYM['GOLDBEES']
+    return out
+
 def main():
     p, asOf = {}, {}
     eq, d = nse()
@@ -229,7 +249,9 @@ def main():
     print('equities', len(eq), 'funds', len(mf), asOf)
     if len(eq) < 500 and len(mf) < 1000: sys.exit('Too few prices fetched; not publishing.')
     os.makedirs('out', exist_ok=True)
-    json.dump({'v': 1, 'made': dt.datetime.utcnow().strftime('%Y-%m-%dT%H:%MZ'), 'asOf': asOf, 'p': p}, open('out/in.json', 'w'), separators=(',', ':'))
+    try: G = gold(); print('gold', G)
+    except Exception as e: G = None; print('gold failed:', e)
+    json.dump({'v': 1, 'gold': G, 'made': dt.datetime.utcnow().strftime('%Y-%m-%dT%H:%MZ'), 'asOf': asOf, 'p': p}, open('out/in.json', 'w'), separators=(',', ':'))
     print('size', os.path.getsize('out/in.json'))
 
 
