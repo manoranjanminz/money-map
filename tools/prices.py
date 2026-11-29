@@ -51,16 +51,22 @@ def amfi():
     for url in ('https://portal.amfiindia.com/spages/NAVAll.txt', 'https://www.amfiindia.com/spages/NAVAll.txt'):
         try: text = get(url).decode('utf-8', 'replace')
         except Exception as e: print('AMFI', url, e); continue
-        print('AMFI', url, len(text), 'chars; first lines:', [l[:120] for l in text.splitlines()[:4]])
+        lines = text.splitlines()
+        # find columns by name: AMFI has changed the layout before (Plan and Option were added)
+        head = next((l.split(';') for l in lines if l.startswith('Scheme Code')), None)
+        if not head: print('AMFI', url, 'no header'); continue
+        col = lambda name: next(i for i, h in enumerate(head) if name.lower() in h.lower())
+        i_isin1, i_isin2, i_nav, i_date = col('Payout'), col('Reinvestment'), col('Net Asset Value'), col('Date')
         out, latest = {}, None
-        for line in text.splitlines():
+        for line in lines:
             f = line.split(';')
-            if len(f) < 6 or not f[0].strip().isdigit(): continue
-            try: nav = float(f[4]); day = dt.datetime.strptime(f[5].strip(), '%d-%b-%Y').date().isoformat()
+            if len(f) < len(head) or not f[0].strip().isdigit(): continue
+            try: nav = float(f[i_nav]); day = dt.datetime.strptime(f[i_date].strip(), '%d-%b-%Y').date().isoformat()
             except ValueError: continue
-            for isin in (f[1].strip(), f[2].strip()):
+            for isin in (f[i_isin1].strip(), f[i_isin2].strip()):
                 if len(isin) == 12 and isin.startswith('IN'): out[isin] = [round(nav, 4), day]
             latest = max(latest or day, day)
+        print('AMFI', url, len(out), 'ISINs, latest', latest)
         if out: return out, latest
     return {}, None
 
