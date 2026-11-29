@@ -3651,9 +3651,19 @@ $('restoreFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if(!f) return;
   let d; try{ d = JSON.parse(await f.text()); }catch(err){ toast('That file isn’t a Money Map backup.'); return; }
   if(!d || !Array.isArray(d.txns)){ toast('That file isn’t a Money Map backup.'); return; }
-  const go = () => { applyData(d); save(); closeSettings(); showStatus(''); render(); toast(`Restored ${d.txns.length} transactions and your category choices.`); };
+  // a backup from before Investments existed (or with none in it) must not wipe the investments you have now
+  const hasInv = x => x && x.inv && ((x.inv.holdings || []).length || Object.keys(x.inv.src || {}).length);
+  const keepInv = !hasInv(d) && hasInv({inv: S.inv});
+  const go = () => {
+    const before = snapshot(), mine = S.inv;
+    applyData(d);
+    if(keepInv){ S.inv = mine; }
+    save(); closeSettings(); showStatus(''); render();
+    // one tap puts back exactly what was there before the restore
+    toast(`Restored ${d.txns.length} transactions${keepInv ? '; your investments were kept' : hasInv(d) ? ' and your investments' : ''}.`, {label: 'Undo', fn: () => { applyData(before); save(); render(); toast('Back to how it was before the restore'); }});
+  };
   if(!S.txns.length) return go();
-  showStatus(`<b>Restore this backup?</b><div class="hint" style="margin:4px 0 10px">It has ${d.txns.length} transactions${d.savedAt ? ` (saved ${new Date(d.savedAt).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'})})` : ''}. It replaces everything currently in the app.</div>
+  showStatus(`<b>Restore this backup?</b><div class="hint" style="margin:4px 0 10px">It has ${d.txns.length} transactions${d.savedAt ? ` (saved ${new Date(d.savedAt).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'})})` : ''}. It replaces your spending data${hasInv(d) ? ' and investments' : ' (your investments stay as they are, since this backup has none)'}. You can undo it straight after.</div>
     <div class="row2"><button class="btn primary" id="rsYes">Restore</button><button class="btn ghost" id="rsNo">Cancel</button></div>`);
   closeSettings();
   $('rsYes').onclick = go; $('rsNo').onclick = () => showStatus('');
