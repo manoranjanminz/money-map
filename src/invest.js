@@ -23,6 +23,10 @@ const INV = (() => {
       isin: String(h.isin || '').trim().toUpperCase(), symbol: String(h.symbol || '').trim().toUpperCase(),
       qty: num(h.qty), invested: Math.max(0, num(h.invested)), value: Math.max(0, num(h.value)),
       asOf: h.asOf || null, src: h.src || 'manual',
+      // imported holdings carry where their numbers came from; costOk=false means we don't know the full cost yet
+      costOk: h.costOk !== false, note: h.note || '', key: h.key || '', folio: h.folio || '',
+      ...(h.valueUsd != null ? {valueUsd: num(h.valueUsd), costUsd: num(h.costUsd), fx: num(h.fx), fxCost: num(h.fxCost)} : {}),
+      ...(Array.isArray(h.lots) ? {lots: h.lots} : {}),
     };
   }
   // The same company or fund held in two accounts (e.g. Groww and INDstocks) is one position.
@@ -44,17 +48,21 @@ const INV = (() => {
 
   function groupBy(holdings, keyFn, labelFn){
     const m = new Map();
-    for(const h of holdings){ const k = keyFn(h); const g = m.get(k) || {k, n: labelFn(k), value: 0, invested: 0, count: 0}; g.value += h.value; g.invested += h.invested; g.count++; m.set(k, g); }
+    for(const h of holdings){ const k = keyFn(h); const g = m.get(k) || {k, n: labelFn(k), value: 0, invested: 0, knownValue: 0, count: 0}; g.value += h.value; if(h.costOk){ g.invested += h.invested; g.knownValue += h.value; } g.count++; m.set(k, g); }
     const total = holdings.reduce((s, h) => s + h.value, 0);
     return [...m.values()].map(g => ({...g, share: total > 0 ? g.value / total : 0})).sort((a, b) => b.value - a.value);
   }
 
   function summary(holdings){
     const H = holdings.map(clean);
-    const value = H.reduce((s, h) => s + h.value, 0), invested = H.reduce((s, h) => s + h.invested, 0);
+    const value = H.reduce((s, h) => s + h.value, 0);
+    // gain only counts holdings whose full cost is known; the rest would make it look bigger than it is
+    const K = H.filter(h => h.costOk), invested = K.reduce((s, h) => s + h.invested, 0), knownValue = K.reduce((s, h) => s + h.value, 0);
+    const U = H.filter(h => !h.costOk);
     const dates = H.map(h => h.asOf).filter(Boolean).sort();
     return {
-      count: positions(H).length, value, invested, gain: value - invested, gainPct: invested > 0 ? (value - invested) / invested : null,
+      count: positions(H).length, value, invested, knownValue, gain: knownValue - invested, gainPct: invested > 0 ? (knownValue - invested) / invested : null,
+      unknownCount: U.length, unknownValue: U.reduce((s, h) => s + h.value, 0),
       byClass: groupBy(H, h => h.cls, k => CLASS[k].n),
       byAccount: groupBy(H, h => h.account, k => k),
       byCcy: groupBy(H, h => CLASS[h.cls].ccy, k => k === 'USD' ? 'US dollar' : 'Indian rupee'),

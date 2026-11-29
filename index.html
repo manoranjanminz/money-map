@@ -349,6 +349,15 @@ td.desc{cursor:pointer}
 .nextlist{margin:8px 0 0;padding-left:18px;color:var(--text-2);font-size:13.5px;line-height:1.7}
 .nextlist b{color:var(--text);font-weight:600}
 @media (max-width:820px){.conc{grid-template-columns:1fr 80px 44px}}
+.src{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border);font-size:14px}
+.src:last-child{border-bottom:0}
+.src .meta{color:var(--muted);font-size:12px}
+.src.todo{color:var(--text-2)}
+.src.todo b{font-weight:500}
+.costq{color:var(--warn);font-weight:600}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13.5px;margin:4px 0 12px}
+.kv span:nth-child(odd){color:var(--muted)}
+.kv span:nth-child(even){font-variant-numeric:tabular-nums}
 @media (max-width:560px){#invest .lbl{display:none}}
 </style>
 </head>
@@ -531,20 +540,17 @@ td.desc{cursor:pointer}
       </div>
     </div>
     <div class="card" style="margin-bottom:14px">
-      <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><h2>Holdings</h2><p class="sub">Everything you hold, grouped by kind. Tap one to update its value. The same company in two accounts is counted as one position above.</p></div>
-        <button class="btn primary" id="btnHoldAdd" style="font-size:13px">+ Add holding</button></div>
+      <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><h2>Holdings</h2><p class="sub">Everything you hold, grouped by kind. Tap one to see where its numbers come from or to fill in a missing cost. The same company in two accounts counts as one position above.</p></div>
+        <button class="btn" id="btnHoldAdd" style="font-size:13px">+ Add by hand</button></div>
       <div id="ivHold"></div>
     </div>
-    <div class="card" id="ivNext">
-      <h2>Coming next: import from your statements</h2>
-      <p class="sub" style="margin-bottom:4px">Instead of typing holdings in, you'll be able to add these files and the app will fill everything in, including buy dates for tax.</p>
-      <ul class="nextlist">
-        <li><b>NSDL or CDSL CAS</b>: the monthly email with all your demat holdings and mutual funds</li>
-        <li><b>CAMS detailed statement</b>: your mutual fund purchase history</li>
-        <li><b>Groww</b>: stocks order history (Profile → Reports)</li>
-        <li><b>INDmoney</b>: Indian stocks Holding Statement, and the US Trades Report “since inception”</li>
-      </ul>
+    <div class="card" id="ivSrcCard">
+      <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><h2>Your statements</h2><p class="sub">Add these and your holdings fill in by themselves. Add the newest CAS and US statement each month to update values. Files are read on this device and never uploaded.</p></div>
+        <button class="btn primary" id="btnInvFiles" style="font-size:13px">📥 Add statements</button></div>
+      <div id="ivPw"></div>
+      <div id="ivSrc"></div>
     </div>
+    <input type="file" id="ivFile" accept=".pdf,.xlsx,.xls" multiple class="hidden">
     <footer>🔒 Your holdings are saved in this browser only, and included in your backup file.</footer>
   </section>
 </div>
@@ -1343,6 +1349,10 @@ const INV = (() => {
       isin: String(h.isin || '').trim().toUpperCase(), symbol: String(h.symbol || '').trim().toUpperCase(),
       qty: num(h.qty), invested: Math.max(0, num(h.invested)), value: Math.max(0, num(h.value)),
       asOf: h.asOf || null, src: h.src || 'manual',
+      // imported holdings carry where their numbers came from; costOk=false means we don't know the full cost yet
+      costOk: h.costOk !== false, note: h.note || '', key: h.key || '', folio: h.folio || '',
+      ...(h.valueUsd != null ? {valueUsd: num(h.valueUsd), costUsd: num(h.costUsd), fx: num(h.fx), fxCost: num(h.fxCost)} : {}),
+      ...(Array.isArray(h.lots) ? {lots: h.lots} : {}),
     };
   }
   // The same company or fund held in two accounts (e.g. Groww and INDstocks) is one position.
@@ -1364,17 +1374,21 @@ const INV = (() => {
 
   function groupBy(holdings, keyFn, labelFn){
     const m = new Map();
-    for(const h of holdings){ const k = keyFn(h); const g = m.get(k) || {k, n: labelFn(k), value: 0, invested: 0, count: 0}; g.value += h.value; g.invested += h.invested; g.count++; m.set(k, g); }
+    for(const h of holdings){ const k = keyFn(h); const g = m.get(k) || {k, n: labelFn(k), value: 0, invested: 0, knownValue: 0, count: 0}; g.value += h.value; if(h.costOk){ g.invested += h.invested; g.knownValue += h.value; } g.count++; m.set(k, g); }
     const total = holdings.reduce((s, h) => s + h.value, 0);
     return [...m.values()].map(g => ({...g, share: total > 0 ? g.value / total : 0})).sort((a, b) => b.value - a.value);
   }
 
   function summary(holdings){
     const H = holdings.map(clean);
-    const value = H.reduce((s, h) => s + h.value, 0), invested = H.reduce((s, h) => s + h.invested, 0);
+    const value = H.reduce((s, h) => s + h.value, 0);
+    // gain only counts holdings whose full cost is known; the rest would make it look bigger than it is
+    const K = H.filter(h => h.costOk), invested = K.reduce((s, h) => s + h.invested, 0), knownValue = K.reduce((s, h) => s + h.value, 0);
+    const U = H.filter(h => !h.costOk);
     const dates = H.map(h => h.asOf).filter(Boolean).sort();
     return {
-      count: positions(H).length, value, invested, gain: value - invested, gainPct: invested > 0 ? (value - invested) / invested : null,
+      count: positions(H).length, value, invested, knownValue, gain: knownValue - invested, gainPct: invested > 0 ? (knownValue - invested) / invested : null,
+      unknownCount: U.length, unknownValue: U.reduce((s, h) => s + h.value, 0),
       byClass: groupBy(H, h => h.cls, k => CLASS[k].n),
       byAccount: groupBy(H, h => h.account, k => k),
       byCcy: groupBy(H, h => CLASS[h.cls].ccy, k => k === 'USD' ? 'US dollar' : 'Indian rupee'),
@@ -1396,6 +1410,371 @@ const INV = (() => {
 if(typeof module !== 'undefined') module.exports = INV;
 </script>
 <script>
+/* ===== Money Map investments: reading statements (pure functions, no DOM) =====
+   Holdings come from one statement per source, cost and dates from order histories:
+   - CDSL CAS (PDF): everything in your demat accounts and mutual fund folios, with values
+   - Groww stocks / mutual funds order history (Excel): what you paid and when
+   - INDmoney US monthly statement (PDF): US holdings with value and dollar cost
+   - INDmoney US trades report (Excel): when each dollar was invested, for the rupee cost */
+const IMP = (() => {
+  // Monthly average ₹ per US dollar (RBI / market averages, rounded). Used only to turn dollar cost and value into rupees.
+  const FX = {
+    '2022-01': 74.4, '2022-02': 75.0, '2022-03': 76.24, '2022-04': 76.2, '2022-05': 77.3, '2022-06': 78.07, '2022-07': 79.6, '2022-08': 79.6, '2022-09': 80.23, '2022-10': 82.34, '2022-11': 81.8, '2022-12': 82.46,
+    '2023-01': 81.9, '2023-02': 82.48, '2023-03': 82.3, '2023-04': 82.0, '2023-05': 82.3, '2023-06': 82.2, '2023-07': 82.15, '2023-08': 82.8, '2023-09': 83.0, '2023-10': 83.2, '2023-11': 83.3, '2023-12': 83.3,
+    '2024-01': 83.1, '2024-02': 83.0, '2024-03': 83.0, '2024-04': 83.4, '2024-05': 83.4, '2024-06': 83.5, '2024-07': 83.59, '2024-08': 83.9, '2024-09': 83.8, '2024-10': 84.0, '2024-11': 84.36, '2024-12': 84.99,
+    '2025-01': 86.3, '2025-02': 87.0, '2025-03': 86.6, '2025-04': 85.6, '2025-05': 85.2, '2025-06': 85.9, '2025-07': 86.11, '2025-08': 87.5, '2025-09': 88.32, '2025-10': 88.37, '2025-11': 88.7, '2025-12': 90.0,
+    '2026-01': 90.88, '2026-02': 90.77, '2026-03': 92.87, '2026-04': 93.52, '2026-05': 95.55, '2026-06': 94.93, '2026-07': 95.83, '2026-08': 95.45, '2026-09': 95.47, '2026-10': 95.53, '2026-11': 94.26,
+  };
+  const FX_KEYS = Object.keys(FX).sort();
+  function fxFor(ym){ ym = String(ym || '').slice(0, 7); if(FX[ym]) return FX[ym]; return ym < FX_KEYS[0] ? FX[FX_KEYS[0]] : FX[FX_KEYS[FX_KEYS.length - 1]]; }
+
+  // Companies merged into another: shares of the old one became shares of the new one at this ratio.
+  const MERGERS = {'INE001A01036': {to: 'INE040A01034', ratio: 42 / 25}};   // HDFC Ltd → HDFC Bank (42 for 25, July 2023)
+
+  const ISIN = /^IN[EF][A-Z0-9]{9}$/;
+  const num = v => { if(typeof v === 'number') return v; const s = String(v == null ? '' : v).replace(/[₹$`,\s]/g, ''); if(!s || s === '--') return 0; const n = parseFloat(s); return isFinite(n) ? n : 0; };
+  const MON = {jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12, january: 1, february: 2, march: 3, april: 4, june: 6, july: 7, august: 8, september: 9, october: 10, november: 11, december: 12};
+  const pad = n => String(n).padStart(2, '0');
+  function day(v){
+    if(v instanceof Date && !isNaN(v)) return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`;
+    const s = String(v || '').trim(); let m;
+    if((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return `${m[1]}-${m[2]}-${m[3]}`;
+    if((m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/))) return `${m[3]}-${pad(m[2])}-${pad(m[1])}`;
+    if((m = s.match(/^(\d{1,2})[\s-]([A-Za-z]{3,9})[\s-,]+(\d{4})/)) && MON[m[2].toLowerCase()]) return `${m[3]}-${pad(MON[m[2].toLowerCase()])}-${pad(m[1])}`;
+    return '';
+  }
+  const usDay = s => { const m = String(s).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? `${m[3]}-${pad(m[1])}-${pad(m[2])}` : day(s); };
+  const monthEnd = (y, mo) => { const d = new Date(Date.UTC(y, mo, 0)); return `${y}-${pad(mo)}-${pad(d.getUTCDate())}`; };
+
+  const SMALL = new Set(['of', 'and', 'the', 'for', 'in', 'on', 'to']);
+  const KEEP_UP = new Set(['HDFC', 'ICICI', 'IDFC', 'INOX', 'BEES', 'ELSS', 'ETF', 'SBI', 'ITC', 'TCS', 'AMC', 'PVR', 'CAMS', 'MF', 'IT', 'S&P', 'LIC', 'NTPC', 'ONGC', 'BSE', 'NSE', 'UTI', 'DSP', 'HUL', 'L&T', 'MRF', 'IRCTC', 'US', 'USA', 'ADR', 'AI', 'TSMC']);
+  function titleCase(s){
+    return String(s).toLowerCase().split(/\s+/).filter(Boolean).map((w, i) => {
+      const up = w.toUpperCase();
+      if(KEEP_UP.has(up)) return up;
+      if(i > 0 && SMALL.has(w)) return w;
+      return w.replace(/^([a-z])/, c => c.toUpperCase()).replace(/([\-(&\/])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+    }).join(' ');
+  }
+  // "HDFC BANK LIMITED#NEW EQUITY SHARES WITH FACE VALUE…" → "HDFC Bank"; "NAVI AMC LIMITED#NAVI MF-NAVI NIFTY 50 INDEX FUND-DIRECT-GROWTH" → "Navi Nifty 50 Index Fund"
+  function cleanFundName(s){
+    return titleCase(String(s).replace(/\bS\s+and\s+P\b/i, 'S&P').replace(/[-–]/g, ' ').replace(/\b(direct|plan|growth|option|regular|dir|gr)\b/gi, ' ').replace(/\s{2,}/g, ' ').trim());
+  }
+  function cleanCasName(raw, isFund){
+    let s = String(raw).replace(/\s+/g, ' ').trim();
+    if(isFund){
+      const i = s.search(/\bMF\s*-\s*/i);
+      if(i >= 0) s = s.slice(i).replace(/^MF\s*-\s*/i, '');
+      else if(s.includes('#')) s = s.split('#').slice(1).join(' ');
+      return cleanFundName(s);
+    }
+    s = s.split('#')[0].split(/\s[-–]\s?(?:NEW\s)?EQUITY\b|-EQUITY\b|\s(?:NEW\s)?EQUITY SHARES?\b/i)[0];
+    s = s.replace(/\b(LIMITED|LTD\.?)\s*$/i, '').trim();
+    return titleCase(s);
+  }
+  function cleanUsName(raw){
+    let s = String(raw).replace(/\s+/g, ' ').trim();
+    s = s.replace(/\b(COM|SHS|SPONSORED ADS|SPONSORED ADR|SUB VTG( B)?|CAP STK|ORD|NEW)\b/gi, ' ').replace(/\bCL(ASS)? [A-C]\b/gi, ' ');
+    s = s.replace(/\b(INC|INCORPORATED|CORP|CORPORATION|CO|PLC|LTD|HLDGS|S A|N V|IRELAND|INTL)\b\.?/gi, ' ').replace(/[\s&]+$/, '').replace(/\s{2,}/g, ' ').trim();
+    return titleCase(s) || titleCase(raw);
+  }
+  const BENIGN = new Set(['capital', 'india', 'asset', 'management', 'company', 'scheme', 'series', 'oswal', 'aditya', 'birla', 'sun', 'life']);
+  const ALIAS = {pru: 'prudential', whitoak: 'whiteoak', sp: 's&p'};
+  const tokens = s => new Set(String(s).toLowerCase().replace(/s\s*(?:&|and)\s*p\b/g, ' s&p ').replace(/[^a-z0-9&]+/g, ' ').split(' ').map(w => ALIAS[w] || w).filter(w => w && w !== '&' && !/^(fund|direct|growth|plan|option|the|mf|index|regular|dir|gr|ltd|limited|amc|of|and)$/.test(w)));
+  // share of words in common (Jaccard); names that differ in any number (Nifty 50 vs Nifty Next 50 vs Nifty 100) never match
+  function similarity(a, b){
+    const A = tokens(a), B = tokens(b); if(!A.size || !B.size) return 0;
+    const nums = X => [...X].filter(w => /\d/.test(w)).sort().join(',');
+    if(nums(A) !== nums(B)) return 0;
+    // any other differing word (Next, Bank, Mid…) means a different fund; only filler words may differ
+    for(const w of A) if(!B.has(w) && !BENIGN.has(w)) return 0;
+    for(const w of B) if(!A.has(w) && !BENIGN.has(w)) return 0;
+    let n = 0; for(const w of A) if(B.has(w)) n++;
+    return n / (A.size + B.size - n);
+  }
+
+  /* ---------- spreadsheets ---------- */
+  function headerAt(rows, need){
+    for(let i = 0; i < Math.min(rows.length, 40); i++){
+      const r = (rows[i] || []).map(c => String(c == null ? '' : c).trim().toLowerCase());
+      if(need.every(n => r.some(c => c === n || c.includes(n)))) return {i, col: n => r.findIndex(c => c === n) >= 0 ? r.findIndex(c => c === n) : r.findIndex(c => c.includes(n))};
+    }
+    return null;
+  }
+  function detectSheet(rows){
+    if(headerAt(rows, ['stock name', 'isin', 'type', 'quantity', 'execution date'])) return 'groww-stocks';
+    if(headerAt(rows, ['scheme name', 'transaction type', 'units', 'nav', 'amount'])) return 'groww-mf';
+    if(headerAt(rows, ['trade date', 'ticker', 'side', 'quantity'])) return 'us-trades';
+    return null;
+  }
+  function parseGrowwStocks(rows){
+    const h = headerAt(rows, ['stock name', 'isin', 'type', 'quantity', 'execution date']); if(!h) return [];
+    const c = {name: h.col('stock name'), sym: h.col('symbol'), isin: h.col('isin'), type: h.col('type'), qty: h.col('quantity'), value: h.col('value'), date: h.col('execution date'), status: h.col('status')};
+    const out = [];
+    for(const r of rows.slice(h.i + 1)){
+      if(!r) continue;
+      const isin = String(r[c.isin] || '').trim().toUpperCase(); if(!ISIN.test(isin)) continue;
+      if(c.status >= 0 && !/exec|complete|success/i.test(String(r[c.status] || ''))) continue;
+      const side = /sell/i.test(String(r[c.type])) ? 'sell' : /buy/i.test(String(r[c.type])) ? 'buy' : null; if(!side) continue;
+      out.push({isin, symbol: String(r[c.sym] || '').trim(), name: String(r[c.name] || '').trim(), side, qty: num(r[c.qty]), amount: num(r[c.value]), date: day(r[c.date])});
+    }
+    return out.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  function parseGrowwMF(rows){
+    const h = headerAt(rows, ['scheme name', 'transaction type', 'units', 'nav', 'amount']); if(!h) return [];
+    const c = {name: h.col('scheme name'), type: h.col('transaction type'), units: h.col('units'), nav: h.col('nav'), amt: h.col('amount'), date: h.col('date')};
+    const out = [];
+    for(const r of rows.slice(h.i + 1)){
+      if(!r || !r[c.name]) continue;
+      const t = String(r[c.type] || '').toUpperCase();
+      const side = /REDEEM|REDEMPTION|SELL|SWITCH.?OUT|SWP/.test(t) ? 'sell' : /PURCHASE|BUY|SIP|SWITCH.?IN|STP/.test(t) ? 'buy' : null; if(!side) continue;
+      const d = day(r[c.date]); if(!d) continue;
+      out.push({name: String(r[c.name]).trim(), side, qty: num(r[c.units]), amount: num(r[c.amt]), date: d});
+    }
+    return out.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  function parseUsTrades(rows){
+    const h = headerAt(rows, ['trade date', 'ticker', 'side', 'quantity']); if(!h) return [];
+    const c = {date: h.col('trade date'), sym: h.col('ticker'), side: h.col('side'), qty: h.col('quantity'), amt: h.col('amount'), status: h.col('status')};
+    const out = [];
+    for(const r of rows.slice(h.i + 1)){
+      if(!r || !r[c.sym]) continue;
+      if(c.status >= 0 && r[c.status] && !/fill|exec|complete/i.test(String(r[c.status]))) continue;
+      const side = /sell/i.test(String(r[c.side])) ? 'sell' : /buy/i.test(String(r[c.side])) ? 'buy' : null; if(!side) continue;
+      const d = day(r[c.date]); if(!d) continue;
+      out.push({symbol: String(r[c.sym]).trim().toUpperCase(), side, qty: num(r[c.qty]), amount: Math.abs(num(r[c.amt])), date: d});
+    }
+    return out.sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  /* ---------- PDFs (lines of {p, y, items:[{x, str}]}) ---------- */
+  const textOf = l => l.items.map(i => i.str).join(' ').replace(/\s+/g, ' ').trim();
+  const DEVANAGARI = /[ऀ-ॿ�]/;
+  function detectPdf(lines){
+    const all = lines.slice(0, 160).map(textOf).join('\n');
+    if(/CONSOLIDATED ACCOUNT STATEMENT/i.test(all) && /CDSL|Central Depository/i.test(all)) return 'cas';
+    if(/CONSOLIDATED ACCOUNT STATEMENT/i.test(all) && /NSDL|National Securities Depository/i.test(all)) return 'cas-nsdl';
+    if(/Monthly Statement/i.test(all) && /INDMONEY|Alpaca|DriveWealth/i.test(all) && /Holdings/i.test(lines.map(textOf).join(' '))) return 'us-statement';
+    return null;
+  }
+  const letters = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  function isSubseq(needle, hay){ let j = 0; for(let i = 0; i < hay.length && j < needle.length; i++) if(hay[i] === needle[j]) j++; return j === needle.length; }
+  function accountLabel(dp){
+    const u = String(dp).toUpperCase();
+    if(/GROWW|NEXTBILLION/.test(u)) return 'Groww';
+    if(/INDSTOCKS|INDMONEY|FINZOOM/.test(u)) return 'INDstocks';
+    if(/5PAISA/.test(u)) return '5paisa';
+    if(/ZERODHA/.test(u)) return 'Zerodha';
+    if(/UPSTOX|RKSV/.test(u)) return 'Upstox';
+    if(/ANGEL/.test(u)) return 'Angel One';
+    return titleCase(u.replace(/\b(PRIVATE|PVT|LIMITED|LTD|SECURITIES|BROKING|INVEST|TECH|CAPITAL)\b\.?/g, ' ').replace(/\s+/g, ' ').trim()) || 'Demat';
+  }
+  // attach each name-only line to the nearest holding row on the same page (names are printed centred on their row)
+  function attachNames(anchors, nameLines){
+    for(const nl of nameLines){
+      let best = null, bd = 1e9;
+      for(const a of anchors){ if(a.p !== nl.p) continue; const d = Math.abs(a.y - nl.y); if(d < bd){ bd = d; best = a; } }
+      if(best && bd < 40) best.frags.push({y: nl.y, s: nl.s});
+    }
+    const JUNK = /^(SUB-?\s?DIVISION|SUBDIVISION|DIVISION|SPLIT|AFTER\b|VALUE\b|GROWTH|DIRECT|PLAN\b|SHARES?\b|EACH\b|PAID\b|[^A-Z]*\/-)/i;
+    for(const a of anchors){
+      const fr = a.frags.sort((u, v) => v.y - u.y);
+      while(fr.length > 1 && fr[0].y > a.y && JUNK.test(fr[0].s)) fr.shift();
+      a.nameRaw = fr.map(f => f.s).join(' ').replace(/\s+/g, ' ').trim();
+    }
+  }
+  function parseCAS(lines){
+    const T = lines.map(textOf);
+    let asOf = '';
+    for(const s of T){
+      let m = s.match(/HOLDING STATEMENT AS ON\s*(\d{2}-\d{2}-\d{4})/i) || s.match(/period from .*? to (\d{1,2}-[A-Za-z]{3}-\d{4})/i);
+      if(m){ asOf = day(m[1]); break; }
+    }
+    if(!asOf) for(const s of T){ const m = s.match(/\bTO\s+(\d{2}-\d{2}-\d{4})/); if(m){ asOf = day(m[1]); break; } }
+    // demat accounts listed in the account details, in order
+    const dps = [];
+    T.forEach(s => { const m = s.match(/DP Name\s*:\s*(.+?)\s+DP ID\s*:\s*(\d+)\s+CLIENT ID\s*:\s*(\d+)/i); if(m && !dps.some(d => d.bo === m[2] + m[3])) dps.push({name: m[1].trim(), bo: m[2] + m[3]}); });
+    const out = [], folios = [];
+    // 1) demat holding statements: one section per account, starting at its "BO ID" line
+    let sec = null, secIdx = -1, anchors = [], names = [];
+    const flush = () => {
+      if(!sec) return;
+      attachNames(anchors, names);
+      for(const a of anchors) if(a.hold) out.push({kind: 'demat', account: sec.account, dp: sec.dp, isin: a.isin, nameRaw: a.nameRaw, qty: a.qty, price: a.price, value: a.value});
+      sec = null; anchors = []; names = [];
+    };
+    let inFolios = false, folioAnchors = [], folioNames = [];
+    for(let i = 0; i < lines.length; i++){
+      const l = lines[i], s = T[i];
+      if(/BO\s*ID/i.test(s) && /DP\s*Name/i.test(s)){
+        flush(); secIdx++;
+        const garbled = letters(s.replace(/BO\s*ID.*$/i, '').replace(/DP\s*Name\s*:?/i, ''));
+        const dp = dps.find(d => letters(d.name).split(/(?=)/).length && isSubseq(letters(d.name.split(/\s+/)[0]), garbled)) || dps[secIdx] || {name: 'Demat'};
+        sec = {dp: dp.name, account: accountLabel(dp.name)};
+        continue;
+      }
+      if(/Scheme Name/i.test(s) && /Folio/i.test(s) && /NAV/i.test(s)){ flush(); inFolios = true; continue; }
+      if(inFolios){
+        if(/Grand Total/i.test(s)){ inFolios = false; continue; }
+        const k = l.items.findIndex(it => /^IN[EF][A-Z0-9]{9}\b/.test(it.str) && it.x > 60);   // pdf.js sometimes joins the ISIN and folio into one piece
+        if(k >= 0){
+          const rest = l.items.slice(k).map(it => it.str).join(' ');
+          const m = rest.match(/^(IN[EF][A-Z0-9]{9})\s+(\S+)\s+([\d,]*\.?\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s+(-?[\d,]+\.\d{2})\s+(-?[\d.]+)\s*$/);
+          if(m){
+            const left = l.items.slice(0, k).filter(it => !DEVANAGARI.test(it.str)).map(it => it.str).join(' ');
+            folioAnchors.push({p: l.p, y: l.y, frags: left ? [{y: l.y, s: left}] : [], isin: m[1], folio: m[2], qty: num(m[3]), price: num(m[4]), cost: num(m[5]), value: num(m[6])});
+            continue;
+          }
+        }
+        const left = l.items.filter(it => it.x < 105 && !DEVANAGARI.test(it.str)).map(it => it.str).join(' ').trim();
+        if(left && l.items.every(it => it.x < 105 || DEVANAGARI.test(it.str)) && !/^(Scheme|Name|Notes?)\b/i.test(left) && !/Page \d/i.test(left)) folioNames.push({p: l.p, y: l.y, s: left});
+        continue;
+      }
+      if(!sec) continue;
+      if(/Portfolio Value/i.test(s)){ flush(); continue; }
+      const first = l.items[0], fm = first && first.str.match(/^(IN[EF][A-Z0-9]{9})\b\s*(.*)$/);
+      if(fm && first.x < 60){
+        const s2 = (fm[2] ? fm[2] + ' ' : '') + l.items.slice(1).map(it => it.str).join(' ');
+        const isTxn = /\d{2}-\d{2}-\d{4}/.test(s2);
+        const m = !isTxn && s2.match(/([\d,]*\.\d{3})\s+(--|[\d,.]+)\s+(--|[\d,.]+)\s+(--|[\d,.]+)\s+([\d,]*\.\d{3})\s+([\d,]*\.\d{2,4})\s+([\d,]*\.\d{2})\s*$/);
+        const frag = l.items.slice(1).filter(it => it.x < 240 && !/^[\d,.\-]+$/.test(it.str) && !/\d{6,}/.test(it.str)).map(it => it.str).join(' ');
+        anchors.push({p: l.p, y: l.y, frags: frag ? [{y: l.y, s: frag}] : [], isin: fm[1], hold: !!m, qty: m ? num(m[5]) : 0, price: m ? num(m[6]) : 0, value: m ? num(m[7]) : 0});
+        continue;
+      }
+      // name-only lines sit in the security column
+      const nameItems = l.items.filter(it => it.x >= 60 && it.x < 240 && !DEVANAGARI.test(it.str));
+      if(nameItems.length && nameItems.length === l.items.filter(it => !DEVANAGARI.test(it.str)).length && !/^(ISIN|Security|Market|Value|Price|Transaction|Date|Op\.?|Bal|Cl\.)/i.test(nameItems[0].str))
+        names.push({p: l.p, y: l.y, s: nameItems.map(it => it.str).join(' ')});
+    }
+    flush();
+    attachNames(folioAnchors, folioNames);
+    for(const a of folioAnchors) folios.push({kind: 'folio', account: 'MF folios', isin: a.isin, folio: a.folio, nameRaw: a.nameRaw.replace(/^[A-Z0-9]{2,8}\s*-\s*/, ''), qty: a.qty, price: a.price, cost: a.cost, value: a.value});
+    const holdings = out.concat(folios).map(h => ({...h, isFund: h.isin.startsWith('INF')}));
+    holdings.forEach(h => { h.name = h.kind === 'folio' ? cleanFundName(h.nameRaw) : cleanCasName(h.nameRaw, h.isFund); });
+    return {asOf, accounts: dps.map(d => ({name: d.name, label: accountLabel(d.name)})), holdings, total: holdings.reduce((s, h) => s + h.value, 0)};
+  }
+  function parseUsStatement(lines){
+    const T = lines.map(textOf);
+    let asOf = '', inHold = false;
+    for(const s of T){ const m = s.match(/Period:\s*([A-Za-z]+)\s*-\s*(\d{4})/); if(m && MON[m[1].toLowerCase()]){ asOf = monthEnd(+m[2], MON[m[1].toLowerCase()]); break; } }
+    const holdings = [];
+    for(const s of T){
+      if(/^Holdings\b/i.test(s) || /^Symbol Description Quantity/i.test(s)){ inHold = true; continue; }
+      if(/^(Income|Fees|Transaction|Deposit)/i.test(s)){ inHold = false; continue; }
+      if(!inHold) continue;
+      const m = s.match(/^([A-Z][A-Z0-9.\-]{0,7})\s+(.+?)\s+([\d,]*\.?\d+)\s+\$([\d,]+\.\d+)\s+\$([\d,]+\.\d+)\s+\$([\d,]+\.\d+)\s+(-?)\$([\d,]+\.\d+)\s+\$([\d,]+\.\d+)\s*$/);
+      if(!m) continue;
+      holdings.push({symbol: m[1], nameRaw: m[2], qty: num(m[3]), priceUsd: num(m[4]), valueUsd: num(m[5]), costUsd: num(m[9]), etf: /\bETF\b|\bFDS\b|\bTRUST\b|\bFUND\b/i.test(m[2])});
+    }
+    // "Class A/C" only matters when two holdings would otherwise share a name (e.g. Alphabet)
+    const base = {}; holdings.forEach(h => { h.name = cleanUsName(h.nameRaw); base[h.name] = (base[h.name] || 0) + 1; });
+    holdings.forEach(h => { const c = h.nameRaw.match(/\bCL(?:ASS)? ([A-C])\b/i); if(base[h.name] > 1 && c) h.name += ` (Class ${c[1].toUpperCase()})`; });
+    return {asOf, holdings, totalUsd: holdings.reduce((s, h) => s + h.valueUsd, 0)};
+  }
+
+  /* ---------- putting it together ---------- */
+  // First in, first out: sells use up the oldest purchases. Sells with nothing left to use up belong to purchases
+  // from before the history starts, so they are skipped.
+  function fifo(trades){
+    const lots = [];
+    for(const t of trades){
+      if(t.side === 'buy'){ if(t.qty > 0) lots.push({date: t.date, qty: t.qty, cost: t.amount}); continue; }
+      let q = t.qty;
+      while(q > 1e-9 && lots.length){ const l = lots[0], take = Math.min(q, l.qty); l.cost -= l.cost * take / l.qty; l.qty -= take; q -= take; if(l.qty <= 1e-9) lots.shift(); }
+    }
+    return {lots, qty: lots.reduce((s, l) => s + l.qty, 0), cost: lots.reduce((s, l) => s + l.cost, 0)};
+  }
+  // Ratios that splits and bonus issues produce (2-for-1 split, 1:1 bonus, 1:10 bonus, 5-for-1 split, or a split plus a bonus).
+  // Shares are whole numbers, so the multiplied order quantity has to land exactly on what you hold.
+  const BONUS = [2, 1.5, 4 / 3, 1.25, 1.2, 1.1, 3, 4, 5], SPLIT = [1, 2, 4, 5, 10];
+  function splitFactor(fromQty, toQty){
+    if(!(toQty > fromQty)) return 0;
+    for(const s of SPLIT) for(const b of [1, ...BONUS]){ const f = s * b; if(f > 1 && Math.abs(fromQty * f - toQty) < 0.01) return f; }
+    return 0;
+  }
+  const close = (a, b) => Math.abs(a - b) <= Math.max(0.002, 0.005 * Math.max(a, b));
+  const fmtQ = q => String(+q.toFixed(3));
+
+  function costFromStockOrders(isin, held, orders){
+    const issuer = isin.slice(0, 7);
+    const same = fifo(orders.filter(o => o.isin === isin));
+    // older ISINs of the same company (changed after a split), and companies merged into this one
+    let oldQty = 0, oldCost = 0, oldLots = [], merged = false;
+    // (only for company shares: fund ISINs share a prefix across all schemes of the same fund house)
+    const related = [...new Set(orders.filter(o => o.isin !== isin && ((isin.startsWith('INE') && o.isin.slice(0, 7) === issuer) || (MERGERS[o.isin] && MERGERS[o.isin].to === isin))).map(o => o.isin))];
+    for(const r of related){
+      const f = fifo(orders.filter(o => o.isin === r)); if(f.qty <= 1e-9) continue;
+      const ratio = MERGERS[r] ? MERGERS[r].ratio : 1; if(MERGERS[r]) merged = true;
+      oldQty += f.qty * ratio; oldCost += f.cost; oldLots = oldLots.concat(f.lots.map(l => ({...l, qty: l.qty * ratio})));
+    }
+    const ordQty = same.qty + oldQty, cost = same.cost + oldCost, lots = same.lots.concat(oldLots).sort((a, b) => a.date.localeCompare(b.date));
+    if(ordQty <= 1e-9) return {invested: 0, costOk: false, lots: [], note: 'No purchase of this in your order history. It may have come from a demerger, a gift, or another account. Add what it cost you.'};
+    if(close(ordQty, held)) return {invested: cost, costOk: true, lots, note: merged ? 'Includes shares received in a merger.' : ''};
+    const f = splitFactor(ordQty, held);
+    if(f) return {invested: cost, costOk: true, lots, note: `You hold ${fmtQ(held)} shares and your orders show ${fmtQ(ordQty)}: a split or bonus issue (×${+f.toFixed(2)}). Total cost stays the same.`};
+    if(held < ordQty) return {invested: cost * held / ordQty, costOk: true, lots, note: `Your orders show ${fmtQ(ordQty)} shares but ${fmtQ(held)} are here; the cost is scaled to what you hold.`};
+    return {invested: cost, costOk: false, partial: true, lots, note: `${fmtQ(held - ordQty)} of these ${fmtQ(held)} shares aren't in your order history (bought before it starts, moved in from another account, a bonus, or a merger). The cost shown covers only the ${fmtQ(ordQty)} in your orders.`};
+  }
+  function matchFund(name, orderNames){
+    let best = null, bs = 0;
+    for(const n of orderNames){ const s = similarity(name, n); if(s > bs){ bs = s; best = n; } }
+    return bs >= 0.75 ? best : null;
+  }
+
+  // src: {cas, us, gStocks, gMF, usTrades}; ovr: {key: {invested}}
+  function build(src, ovr){
+    ovr = ovr || {};
+    const H = [], issues = [];
+    const gS = (src.gStocks && src.gStocks.trades) || [], gM = (src.gMF && src.gMF.trades) || [];
+    const fundNames = [...new Set(gM.map(t => t.name))];
+    if(src.cas){
+      for(const c of src.cas.holdings){
+        const isEtf = c.isFund && /\bETF\b|\bBEES\b/i.test(c.nameRaw + ' ' + c.name);
+        const cls = c.isFund ? (isEtf ? 'in_etf' : 'mf') : 'in_stock';
+        const key = `${c.account}|${c.isin}${c.folio ? '|' + c.folio : ''}`;
+        let r = {invested: 0, costOk: false, lots: [], note: ''}, name = c.name;
+        if(c.kind === 'folio'){
+          r = {invested: c.cost, costOk: c.cost > 0, lots: [], note: c.cost > 0 ? '' : 'The CAS has no cost for this folio.'};
+          const fn = matchFund(c.name, fundNames); if(fn) r.lots = fifo(gM.filter(t => t.name === fn)).lots;
+        } else if(c.account === 'Groww' && gS.length && (!c.isFund || gS.some(t => t.isin === c.isin))){
+          r = costFromStockOrders(c.isin, c.qty, gS);
+        } else if(c.account === 'Groww' && c.isFund && gM.length){
+          const fn = matchFund(c.name, fundNames);
+          if(fn){
+            const f = fifo(gM.filter(t => t.name === fn));
+            if(close(f.qty, c.qty)) r = {invested: f.cost, costOk: true, lots: f.lots, note: ''};
+            else if(f.qty > c.qty) r = {invested: f.cost * c.qty / f.qty, costOk: true, lots: f.lots, note: `Your Groww orders show ${fmtQ(f.qty)} units of this fund across your demat and folio; the cost is split by units.`};
+            else r = {invested: f.cost, costOk: false, partial: f.qty > 0, lots: f.lots, note: `${fmtQ(c.qty - f.qty)} of these ${fmtQ(c.qty)} units aren't in your Groww order history. The cost shown covers only the ${fmtQ(f.qty)} that are.`};
+          } else r.note = 'Couldn’t find this fund in your Groww order history. Add what it cost you.';
+        } else {
+          r.note = c.account === 'Groww' ? 'Add your Groww order history to fill in the cost, or type it in.' : `Add what this cost you. Order history from ${c.account} isn’t supported yet.`;
+        }
+        const o = ovr[key];
+        if(o && o.invested != null){ r.invested = o.invested; r.costOk = true; r.note = 'Cost entered by you.'; }
+        H.push({id: 'i:' + key, key, src: 'cas', name, cls, account: c.account, isin: c.isin, folio: c.folio || '', qty: c.qty, value: c.value, invested: Math.round(r.invested * 100) / 100, costOk: r.costOk, note: r.note, asOf: src.cas.asOf, lots: r.lots.map(l => ({date: l.date, qty: +l.qty.toFixed(6), cost: Math.round(l.cost * 100) / 100}))});
+        if(!r.costOk) issues.push(key);
+      }
+    }
+    if(src.us){
+      const fxNow = fxFor(src.us.asOf), ut = (src.usTrades && src.usTrades.trades) || [];
+      for(const u of src.us.holdings){
+        const key = `INDmoney US|${u.symbol}`;
+        const buys = ut.filter(t => t.symbol === u.symbol && t.side === 'buy');
+        const usd = buys.reduce((s, t) => s + t.amount, 0);
+        const fxCost = usd > 0 ? buys.reduce((s, t) => s + t.amount * fxFor(t.date), 0) / usd : fxNow;
+        let invested = u.costUsd * fxCost, note = usd > 0 ? '' : `Dollar cost converted at the ${src.us.asOf.slice(0, 7)} rate. Add the US trades report for the rate when you bought.`;
+        const o = ovr[key]; if(o && o.invested != null){ invested = o.invested; note = 'Cost entered by you.'; }
+        H.push({id: 'i:' + key, key, src: 'us', name: u.name, cls: u.etf ? 'us_etf' : 'us_stock', account: 'INDmoney US', symbol: u.symbol, qty: u.qty, value: Math.round(u.valueUsd * fxNow * 100) / 100, invested: Math.round(invested * 100) / 100, costOk: true, note, asOf: src.us.asOf, valueUsd: u.valueUsd, costUsd: u.costUsd, fx: fxNow, fxCost: +fxCost.toFixed(4)});
+      }
+    }
+    return {holdings: H, issues};
+  }
+
+  return {FX, fxFor, day, titleCase, cleanCasName, cleanFundName, cleanUsName, similarity, detectSheet, detectPdf, parseGrowwStocks, parseGrowwMF, parseUsTrades, parseCAS, parseUsStatement, fifo, splitFactor, costFromStockOrders, build};
+})();
+if(typeof module !== 'undefined') module.exports = IMP;
+</script>
+<script>
 /* ===================== UI ===================== */
 const $ = id => document.getElementById(id);
 const LS_KEY = 'moneymap.v1';
@@ -1404,7 +1783,7 @@ const fmt2 = new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR', m
 const money = v => fmt.format(Math.round(v));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-let S = {txns: [], rules: {}, reviewed: {}, overrides: {}, budgets: {}, monthStart: 1, year: 'all', month: 'all', cat: null, q: '', limit: 60, inv: {holdings: [], limit: 0.15, history: []}, view: (() => { try{ return localStorage.getItem('mm.view') === 'invest' ? 'invest' : 'spend'; }catch(e){ return 'spend'; } })(), ivAl: 'cls'};
+let S = {txns: [], rules: {}, reviewed: {}, overrides: {}, budgets: {}, monthStart: 1, year: 'all', month: 'all', cat: null, q: '', limit: 60, inv: {holdings: [], limit: 0.15, history: [], src: {}, ovr: {}}, view: (() => { try{ return localStorage.getItem('mm.view') === 'invest' ? 'invest' : 'spend'; }catch(e){ return 'spend'; } })(), ivAl: 'cls', ivOpen: {}};
 
 /* ---------- storage: IndexedDB (large, durable), with localStorage as fallback ---------- */
 const IDB = (() => {
@@ -2754,16 +3133,31 @@ $('gsheet').addEventListener('click', e => {
 });
 
 /* ---------- investments ---------- */
+const SRC_KINDS = {
+  cas: {e: '🏛️', n: 'CDSL CAS', what: 'All your demat holdings (Groww, INDstocks…) and mutual fund folios, with values', how: 'The monthly CAS email from CDSL. The password is your PAN in capitals.'},
+  gStocks: {e: '🟢', n: 'Groww stocks order history', what: 'What you paid for your Groww shares, and when', how: 'Groww → Profile → Reports → Transactions → Stocks order history, widest date range'},
+  gMF: {e: '🟢', n: 'Groww mutual funds order history', what: 'What you paid for funds bought on Groww, and when', how: 'Groww → Profile → Reports → Transactions → Mutual funds order history'},
+  us: {e: '🇺🇸', n: 'INDmoney US monthly statement', what: 'Your US holdings with their value and dollar cost', how: 'INDmoney → US Stocks → Manage → Account Statement, the latest month'},
+  usTrades: {e: '🇺🇸', n: 'INDmoney US trades report', what: 'When each dollar went in, for an accurate rupee cost', how: 'INDmoney → US Stocks → Manage → US Stocks Reports → Trades Report “since inception”'},
+};
 function invData(d){
   d = d && typeof d === 'object' ? d : {};
-  return {holdings: Array.isArray(d.holdings) ? d.holdings.map(INV.clean) : [], limit: +d.limit > 0 && +d.limit < 1 ? +d.limit : 0.15, history: Array.isArray(d.history) ? d.history : []};
+  return {holdings: Array.isArray(d.holdings) ? d.holdings.map(INV.clean) : [], limit: +d.limit > 0 && +d.limit < 1 ? +d.limit : 0.15, history: Array.isArray(d.history) ? d.history : [],
+    src: d.src && typeof d.src === 'object' ? d.src : {}, ovr: d.ovr && typeof d.ovr === 'object' ? d.ovr : {}};
+}
+// imported holdings are always rebuilt from the saved statements, so adding a newer file or fixing a cost updates everything consistently
+function invRebuild(){
+  const b = IMP.build(S.inv.src, S.inv.ovr);
+  S.inv.holdings = S.inv.holdings.filter(h => h.src === 'manual').concat(b.holdings.map(INV.clean));
+  invRecord();
 }
 const IV_COLOR = {in_stock: 'var(--c1)', mf: 'var(--c2)', in_etf: 'var(--c3)', us_stock: 'var(--c4)', us_etf: 'var(--c5)', other: 'var(--c6)'};
-const AC_COLOR = {Groww: 'var(--c1)', INDstocks: 'var(--c2)', 'INDmoney US': 'var(--c3)', Other: 'var(--c6)'};
+const AC_COLOR = {Groww: 'var(--c1)', INDstocks: 'var(--c2)', 'INDmoney US': 'var(--c3)', 'MF folios': 'var(--c4)', '5paisa': 'var(--c5)', Other: 'var(--c6)'};
 const CY_COLOR = {INR: 'var(--c1)', USD: 'var(--c2)'};
 const pctTxt = v => v == null ? '–' : `${v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(Math.abs(v) < 0.1 ? 1 : 0)}%`;
 const signMoney = v => `${v < 0 ? '−' : '+'}${money(Math.abs(v))}`;
 const dShort = s => s ? new Date(s).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}) : '';
+const mShort = s => s ? new Date(s).toLocaleDateString('en-IN', {month: 'short', year: 'numeric'}) : '';
 function invRecord(){
   const s = INV.summary(S.inv.holdings), day = isoDay(new Date()), H = S.inv.history;
   const e = {date: day, value: Math.round(s.value), invested: Math.round(s.invested)};
@@ -2775,22 +3169,128 @@ $('viewSw').addEventListener('click', e => { const b = e.target.closest('[data-v
 $('ivAllocSeg').addEventListener('click', e => { const b = e.target.closest('[data-al]'); if(b){ S.ivAl = b.dataset.al; renderInvest(); } });
 $('ivLimit').onchange = () => { S.inv.limit = +$('ivLimit').value; save(); renderInvest(); };
 
+/* reading statements: the password lives only in memory for this session */
+let invPw = null, invLocked = [];
+async function pdfLinesOf(file, password){
+  await loadScript(PDFW_URL); await loadScript(PDF_URL);
+  const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = PDFW_URL;
+  const pdf = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer()), password}).promise;
+  const lines = [];
+  for(let p = 1; p <= pdf.numPages; p++){
+    const tc = await (await pdf.getPage(p)).getTextContent(), rows = [];
+    for(const it of tc.items){
+      if(!it.str || !it.str.trim()) continue;
+      const x = it.transform[4], y = it.transform[5];
+      let row = rows.find(r => Math.abs(r.y - y) < 3);
+      if(!row){ row = {p, y, items: []}; rows.push(row); }
+      row.items.push({x, str: it.str.trim()});
+    }
+    rows.sort((a, b) => b.y - a.y);
+    rows.forEach(r => { r.items.sort((a, b) => a.x - b.x); lines.push(r); });
+  }
+  return lines;
+}
+async function sheetsOf(file, password){
+  let bytes = new Uint8Array(await file.arrayBuffer());
+  if(OC.isEncrypted(bytes)){
+    if(!password){ const e = new Error('Password required'); e.name = 'PasswordException'; throw e; }
+    bytes = await OC.decrypt(bytes, password);
+  }
+  await loadScript(XLSX_URL);
+  const wb = XLSX.read(bytes, {type: 'array', cellDates: true});
+  return wb.SheetNames.map(n => {
+    // some exports (INDmoney's) declare their size as just "A1"; work it out from the cells actually there
+    const ws = wb.Sheets[n], R = {s: {r: 1e9, c: 1e9}, e: {r: 0, c: 0}};
+    for(const k of Object.keys(ws)){ if(k[0] === '!') continue; const a = XLSX.utils.decode_cell(k); R.s.r = Math.min(R.s.r, a.r); R.s.c = Math.min(R.s.c, a.c); R.e.r = Math.max(R.e.r, a.r); R.e.c = Math.max(R.e.c, a.c); }
+    if(R.e.r >= R.s.r) ws['!ref'] = XLSX.utils.encode_range({s: {r: 0, c: 0}, e: R.e});
+    return XLSX.utils.sheet_to_json(ws, {header: 1, raw: true, defval: ''});
+  });
+}
+async function readInvFile(file, password){
+  const ext = (file.name.split('.').pop() || '').toLowerCase(), today = isoDay(new Date());
+  if(ext === 'pdf'){
+    const lines = await pdfLinesOf(file, password), kind = IMP.detectPdf(lines);
+    if(kind === 'cas'){ const r = IMP.parseCAS(lines); if(!r.holdings.length) throw new Error('This looks like a CAS, but no holdings could be read from it.'); return {k: 'cas', data: {...r, file: file.name, added: today}}; }
+    if(kind === 'cas-nsdl') throw new Error('This is an NSDL CAS. Only the CDSL CAS is supported for now. Your Groww and INDstocks accounts are with CDSL, so the CDSL CAS has everything.');
+    if(kind === 'us-statement'){ const r = IMP.parseUsStatement(lines); if(!r.holdings.length) throw new Error('This looks like a US statement, but no holdings could be read from it.'); return {k: 'us', data: {...r, file: file.name, added: today}}; }
+    throw new Error('Not a statement this page understands. Bank statements go on the Spending page.');
+  }
+  if(ext === 'xlsx' || ext === 'xls'){
+    for(const rows of await sheetsOf(file, password)){
+      const kind = IMP.detectSheet(rows);
+      const map = {'groww-stocks': ['gStocks', IMP.parseGrowwStocks], 'groww-mf': ['gMF', IMP.parseGrowwMF], 'us-trades': ['usTrades', IMP.parseUsTrades]}[kind];
+      if(!map) continue;
+      const trades = map[1](rows); if(!trades.length) continue;
+      return {k: map[0], data: {trades, file: file.name, added: today, from: trades[0].date, to: trades[trades.length - 1].date}};
+    }
+    throw new Error('Not an order history this page understands.');
+  }
+  throw new Error('Add a PDF or Excel file.');
+}
+async function addInvFiles(files, password){
+  files = Array.from(files || []); if(!files.length) return;
+  const done = [], fails = []; invLocked = [];
+  for(const f of files){
+    try{
+      const r = await readInvFile(f, password);
+      const old = S.inv.src[r.k];
+      if(old && old.asOf && r.data.asOf && r.data.asOf < old.asOf){ fails.push(`<b>${esc(f.name)}</b>: older than the ${SRC_KINDS[r.k].n} you already added (${dShort(old.asOf)}), so it was skipped.`); continue; }
+      S.inv.src[r.k] = r.data; done.push(SRC_KINDS[r.k].n);
+    }catch(e){
+      if(e && e.name === 'PasswordException'){ invLocked.push(f); continue; }
+      fails.push(`<b>${esc(f.name)}</b>: ${esc(e && e.message || 'couldn’t be read')}`);
+    }
+  }
+  if(done.length){ invRebuild(); save(); }
+  renderInvest();
+  renderInvPw(password && invLocked.length ? 'That password didn’t work. Try again.' : '');
+  $('ivSrc').insertAdjacentHTML('afterbegin', fails.map(m => `<div class="flag">⚠️ <span>${m}</span></div>`).join(''));
+  if(done.length) toast(`Added: ${done.join(', ')}`);
+}
+function renderInvPw(err){
+  $('ivPw').innerHTML = invLocked.length ? `<div class="flag" style="display:block">🔒 <b>${invLocked.map(f => esc(f.name)).join(', ')}</b> ${invLocked.length === 1 ? 'is' : 'are'} password-protected. For the CAS and Groww reports it's your PAN in capitals.
+    <form class="pw" id="ivPwForm"><input type="password" id="ivPwIn" autocomplete="off" placeholder="Password" aria-label="File password"><button class="btn primary">Unlock</button></form>
+    ${err ? `<div class="hint" style="color:var(--danger);margin-top:6px">${err}</div>` : '<div class="hint" style="margin-top:6px">Used only to open the file on this device. It isn’t saved.</div>'}</div>` : '';
+  if($('ivPwForm')) $('ivPwForm').onsubmit = e => { e.preventDefault(); const pw = $('ivPwIn').value; if(pw){ invPw = pw; addInvFiles(invLocked, pw); } };
+}
+$('btnInvFiles').onclick = () => $('ivFile').click();
+$('ivFile').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; addInvFiles(fs, invPw); };
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-srcdel]'); if(!b) return;
+  if(b.dataset.armed !== '1'){ b.dataset.armed = '1'; b.textContent = 'Tap again'; return; }
+  delete S.inv.src[b.dataset.srcdel]; invRebuild(); save(); render(); toast('Statement removed');
+});
+function renderSources(){
+  const src = S.inv.src;
+  $('ivSrc').innerHTML = Object.entries(SRC_KINDS).map(([k, d]) => {
+    const s = src[k];
+    if(!s) return `<div class="src todo"><span>○</span><div><b>${d.n}</b><div class="meta">${d.what}. ${d.how}.</div></div><span></span></div>`;
+    const info = k === 'cas' ? `${s.holdings.length} holdings worth ${money(s.total)} · as of ${dShort(s.asOf)}`
+      : k === 'us' ? `${s.holdings.length} holdings worth $${s.totalUsd.toLocaleString('en-US', {maximumFractionDigits: 2})} · as of ${dShort(s.asOf)}`
+      : `${s.trades.length} orders · ${mShort(s.from)} to ${mShort(s.to)}`;
+    return `<div class="src"><span>✅</span><div><b>${d.n}</b><div class="meta">${info} · ${esc(s.file || '')}</div></div><button class="btn ghost" data-srcdel="${k}" style="font-size:12.5px;padding:4px 8px">Remove</button></div>`;
+  }).join('');
+}
+
 function renderInvest(){
   const H = S.inv.holdings, s = INV.summary(H), C = INV.concentration(H, S.inv.limit);
   const nAcct = s.byAccount.length, hasH = H.length > 0;
-  // change since the previous day you updated values
+  // change since the previous day values changed
   const hist = S.inv.history, prev = [...hist].reverse().find(x => x.date < isoDay(new Date()));
   const stale = s.oldest && (Date.now() - new Date(s.oldest)) / 864e5 > 45;
   $('ivStats').innerHTML = hasH ? `
-    <div class="stat"><div class="label">📈 Portfolio value</div><div class="value">${money(s.value)}</div><div class="note">${prev ? `${signMoney(s.value - prev.value)} since ${dShort(prev.date)}` : `${s.count} position${s.count === 1 ? '' : 's'} in ${nAcct} account${nAcct === 1 ? '' : 's'}`}</div></div>
-    <div class="stat"><div class="label">💰 Invested</div><div class="value">${money(s.invested)}</div><div class="note">What you put in, at cost</div></div>
-    <div class="stat"><div class="label">${s.gain >= 0 ? '🟢' : '🔴'} Gain</div><div class="value" style="color:${s.gain < 0 ? 'var(--bad)' : 'var(--good)'}">${signMoney(s.gain)}</div><div class="note">${s.gainPct == null ? 'Add what you invested to see this' : `${pctTxt(s.gainPct)} overall · not yet adjusted for when you invested`}</div></div>
-    <div class="stat"><div class="label">🗓️ Values as of</div><div class="value" style="font-size:18px;margin-top:8px">${s.newest ? dShort(s.newest) : '–'}</div><div class="note">${stale ? `⚠️ Some values are from ${dShort(s.oldest)}. Update them for a true picture.` : s.oldest && s.oldest !== s.newest ? `Oldest value: ${dShort(s.oldest)}` : 'All values from the same day'}</div></div>` : '';
+    <div class="stat"><div class="label">📈 Portfolio value</div><div class="value">${money(s.value)}</div><div class="note">${prev && prev.value !== Math.round(s.value) ? `${signMoney(s.value - prev.value)} since ${dShort(prev.date)}` : `${s.count} position${s.count === 1 ? '' : 's'} in ${nAcct} account${nAcct === 1 ? '' : 's'}`}</div></div>
+    <div class="stat"><div class="label">💰 Invested</div><div class="value">${money(s.invested)}</div><div class="note">${s.unknownCount ? `Cost of ${s.unknownCount} holding${s.unknownCount === 1 ? '' : 's'} not known yet` : 'What you put in, at cost'}</div></div>
+    <div class="stat"><div class="label">${s.gain >= 0 ? '🟢' : '🔴'} Gain</div><div class="value" style="color:${s.gain < 0 ? 'var(--bad)' : 'var(--good)'}">${signMoney(s.gain)}</div><div class="note">${s.gainPct == null ? 'Add what you invested to see this' : `${pctTxt(s.gainPct)} overall${s.unknownCount ? ` · leaves out ${money(s.unknownValue)} with unknown cost` : ' · not yet adjusted for when you invested'}`}</div></div>
+    <div class="stat"><div class="label">🗓️ Values as of</div><div class="value" style="font-size:18px;margin-top:8px">${s.newest ? dShort(s.newest) : '–'}</div><div class="note">${stale ? `⚠️ Some values are from ${dShort(s.oldest)}. Add newer statements for a true picture.` : s.oldest && s.oldest !== s.newest ? `Oldest value: ${dShort(s.oldest)}` : 'All values from the same day'}</div></div>` : '';
 
   // things worth your attention
   const flags = [];
+  if(s.unknownCount) flags.push(`🧾 <span><b>${s.unknownCount} holding${s.unknownCount === 1 ? '' : 's'} worth ${money(s.unknownValue)}</b> ${s.unknownCount === 1 ? 'is' : 'are'} missing some or all of ${s.unknownCount === 1 ? 'its' : 'their'} cost, usually shares from a bonus, merger, demerger or another account. ${s.unknownCount === 1 ? 'It is' : 'They are'} left out of your gain until you fill it in: tap the ones marked <span class="costq">cost?</span> below.</span>`);
   if(C.over.length) flags.push(`⚠️ <span><b>${C.over.map(r => esc(r.name)).join(', ')}</b> ${C.over.length === 1 ? 'is' : 'are each'} more than your ${Math.round(C.limit * 100)}% limit for one company. If ${C.over.length === 1 ? 'it falls' : 'one falls'} sharply, it takes a big piece of the whole portfolio with it. Worth deciding whether to trim or stop adding.</span>`);
-  if(C.multiAccount.length) flags.push(`🔗 <span><b>${C.multiAccount.map(r => esc(r.name)).join(', ')}</b> ${C.multiAccount.length === 1 ? 'is' : 'are'} held in more than one account and counted together here. When selling, tax is worked out separately for each account.</span>`);
+  if(C.multiAccount.length) flags.push(`🔗 <span><b>${C.multiAccount.map(r => esc(r.name)).join(', ')}</b> ${C.multiAccount.length === 1 ? 'is' : 'are'} held in more than one account and counted together above. When selling, tax is worked out separately for each account.</span>`);
+  const imported = H.filter(h => h.src !== 'manual'), typedDup = H.filter(h => h.src === 'manual' && imported.some(x => INV.keyOf(x) === INV.keyOf(h)));
+  if(typedDup.length) flags.push(`✋ <span>You typed in <b>${typedDup.map(h => esc(h.name)).join(', ')}</b> by hand, and ${typedDup.length === 1 ? 'it is' : 'they are'} also in your statements, so ${typedDup.length === 1 ? 'it is' : 'they are'} counted twice. Tap the typed one and remove it.</span>`);
   const manualDup = (S.assets || []).filter(a => a.type !== 'debt' && /^(Mutual funds|Stocks)$/.test(a.kind));
   if(hasH && manualDup.length) flags.push(`ℹ️ <span>Your holdings now count towards <b>Net worth</b> automatically. You also have ${manualDup.map(a => `“${esc(a.name)}”`).join(', ')} typed in there by hand. Remove ${manualDup.length === 1 ? 'it' : 'them'} on the Spending page so nothing is counted twice.</span>`);
   $('ivFlags').innerHTML = flags.map(f => `<div class="flag">${f}</div>`).join('');
@@ -2799,13 +3299,13 @@ function renderInvest(){
   if(hasH){
     // allocation: one stacked bar plus a labelled row per part (colours follow the kind/account, never the rank)
     const AL = {cls: {g: s.byClass, col: k => IV_COLOR[k], em: k => INV.CLASS[k].e, sub: 'Shares of your portfolio by kind of investment.'},
-      acct: {g: s.byAccount, col: k => AC_COLOR[k] || 'var(--c6)', em: () => '🏦', sub: 'How much sits with each app.'},
-      ccy: {g: s.byCcy, col: k => CY_COLOR[k], em: k => k === 'USD' ? '💵' : '₹', sub: 'Dollar holdings rise and fall with the rupee as well as the market.'}}[S.ivAl] ;
+      acct: {g: s.byAccount, col: k => AC_COLOR[k] || 'var(--c6)', em: () => '🏦', sub: 'How much sits with each app. “MF folios” are funds held directly with the fund house rather than in a demat account.'},
+      ccy: {g: s.byCcy, col: k => CY_COLOR[k], em: k => k === 'USD' ? '💵' : '₹', sub: 'Dollar holdings rise and fall with the rupee as well as the market.'}}[S.ivAl];
     document.querySelectorAll('#ivAllocSeg [data-al]').forEach(b => b.classList.toggle('on', b.dataset.al === S.ivAl));
     $('ivAllocSub').textContent = AL.sub;
-    const tip = g => `<b>${esc(g.n)}</b><br>${money(g.value)} · ${pctTxt(g.share)} of portfolio${g.invested ? `<br>Gain ${signMoney(g.value - g.invested)} (${pctTxt((g.value - g.invested) / g.invested)})` : ''}`;
+    const tip = g => `<b>${esc(g.n)}</b><br>${money(g.value)} · ${pctTxt(g.share)} of portfolio${g.invested ? `<br>Gain ${signMoney(g.knownValue - g.invested)} (${pctTxt((g.knownValue - g.invested) / g.invested)})${g.knownValue < g.value - 1 ? '<br>Only holdings with a known cost' : ''}` : ''}`;
     $('ivAlloc').innerHTML = `<div class="ivstack" role="img" aria-label="${esc(AL.g.map(g => `${g.n} ${pctTxt(g.share)}`).join(', '))}">${AL.g.filter(g => g.share > 0).map(g => `<i style="width:${(g.share * 100).toFixed(2)}%;background:${AL.col(g.k)}" data-tip="${tip(g)}"></i>`).join('')}</div>` +
-      AL.g.map(g => `<div class="ivrow" data-tip="${tip(g)}"><span class="sw" style="background:${AL.col(g.k)}"></span><div>${AL.em(g.k)} ${esc(g.n)}<div class="meta">${g.count} holding${g.count === 1 ? '' : 's'}${g.invested ? ` · ${g.value >= g.invested ? 'up' : 'down'} ${pctTxt(Math.abs(g.value - g.invested) / g.invested)}` : ''}</div></div><div class="v">${money(g.value)}</div><div class="p">${pctTxt(g.share)}</div></div>`).join('');
+      AL.g.map(g => `<div class="ivrow" data-tip="${tip(g)}"><span class="sw" style="background:${AL.col(g.k)}"></span><div>${AL.em(g.k)} ${esc(g.n)}<div class="meta">${g.count} holding${g.count === 1 ? '' : 's'}${g.invested ? ` · ${g.knownValue >= g.invested ? 'up' : 'down'} ${pctTxt(Math.abs(g.knownValue - g.invested) / g.invested)}` : ''}</div></div><div class="v">${money(g.value)}</div><div class="p">${pctTxt(g.share)}</div></div>`).join('');
 
     // concentration
     $('ivLimit').innerHTML = [0.05, 0.1, 0.15, 0.2, 0.25].map(v => `<option value="${v}" ${Math.abs(v - C.limit) < 1e-9 ? 'selected' : ''}>${v * 100}%</option>`).join('');
@@ -2818,25 +3318,31 @@ function renderInvest(){
   }
 
   // holdings list, grouped by kind
+  const usFx = (H.find(h => h.fx) || {}).fx;
   $('ivHold').innerHTML = hasH ? INV.CLASSES.map(c => {
     const L = H.map((h, i) => ({...h, i})).filter(h => h.cls === c.k).sort((a, b) => b.value - a.value);
     if(!L.length) return '';
-    const tot = L.reduce((a, h) => a + h.value, 0);
-    return `<div class="hgroup"><span>${c.e} ${c.n}</span><span>${money(tot)}</span></div>` + L.map(h => {
-      const g = h.invested > 0 ? (h.value - h.invested) / h.invested : null;
+    const tot = L.reduce((a, h) => a + h.value, 0), open = S.ivOpen[c.k] || L.length <= 7;
+    // long groups show the largest few first; the ones needing a cost always stay visible
+    const shown = open ? L : L.filter((h, j) => j < 5 || !h.costOk);
+    return `<div class="hgroup"><span>${c.e} ${c.n}${c.ccy === 'USD' && usFx ? ` · at ₹${usFx}/$` : ''}</span><span>${money(tot)}</span></div>` + shown.map(h => {
+      const g = h.costOk && h.invested > 0 ? (h.value - h.invested) / h.invested : null;
       return `<div class="hold" data-hold="${h.i}" role="button" tabindex="0"><div class="nm">${esc(h.name)}</div><div class="v">${money(h.value)}</div>
         <div class="meta"><span class="acct">${esc(h.account)}</span>${h.qty ? `${+h.qty.toFixed(4)} ${c.k === 'mf' ? 'units' : 'shares'} · ` : ''}${h.asOf ? 'as of ' + dShort(h.asOf) : ''}</div>
-        <div class="g ${g == null ? '' : g >= 0 ? 'up-g' : 'dn-g'}">${g == null ? '' : `${g >= 0 ? '▲' : '▼'} ${pctTxt(Math.abs(g))} · ${signMoney(h.value - h.invested)}`}</div></div>`;
-    }).join('');
-  }).join('') : `<div class="hero" style="padding:20px 10px 10px"><div style="font-size:34px">📈</div><h2 style="font-size:18px;margin:6px 0">Add your first holding</h2>
-    <p class="hint" style="max-width:440px;margin:0 auto 14px;line-height:1.55">Type in each stock or fund with what you invested and what it's worth now. You'll see how your money is spread, your biggest positions, and your overall gain. Importing from statements is coming next.</p>
-    <button class="btn primary" id="btnHoldAdd2">+ Add holding</button></div>`;
+        <div class="g ${g == null ? '' : g >= 0 ? 'up-g' : 'dn-g'}">${!h.costOk ? '<span class="costq">cost?</span>' : g == null ? '' : `${g >= 0 ? '▲' : '▼'} ${pctTxt(Math.abs(g))} · ${signMoney(h.value - h.invested)}`}</div></div>`;
+    }).join('') + (L.length > 7 ? `<div class="more" style="justify-content:flex-start;margin:6px 0 4px"><button class="btn ghost" data-ivmore="${c.k}" style="font-size:13px">${open ? 'Show fewer' : `Show all ${L.length}`}</button></div>` : '');
+  }).join('') : `<div class="hero" style="padding:20px 10px 10px"><div style="font-size:34px">📈</div><h2 style="font-size:18px;margin:6px 0">See all your investments in one place</h2>
+    <p class="hint" style="max-width:460px;margin:0 auto 14px;line-height:1.55">Add your CAS and broker reports below and every holding fills in by itself, with its value and what you paid. You'll see how your money is spread, your biggest positions, and your gain. You can also type holdings in by hand.</p>
+    <div class="row2" style="justify-content:center"><button class="btn primary" id="btnInvFiles2">📥 Add statements</button><button class="btn" id="btnHoldAdd2">+ Add by hand</button></div></div>`;
   $('btnHoldAdd').classList.toggle('hidden', !hasH);
   if($('btnHoldAdd2')) $('btnHoldAdd2').onclick = () => openHold(null);
+  if($('btnInvFiles2')) $('btnInvFiles2').onclick = () => $('ivFile').click();
+  renderSources();
 }
 
 function openHold(i){
-  const h = i != null ? S.inv.holdings[i] : {name: '', cls: 'in_stock', account: 'Groww', isin: '', symbol: '', qty: '', invested: '', value: '', asOf: isoDay(new Date())};
+  const h = i != null ? S.inv.holdings[i] : {name: '', cls: 'in_stock', account: 'Groww', isin: '', symbol: '', qty: '', invested: '', value: '', asOf: isoDay(new Date()), src: 'manual'};
+  if(h.src && h.src !== 'manual') return openImported(i);
   const accts = [...new Set(INV.ACCOUNTS.concat(S.inv.holdings.map(x => x.account)))];
   const code = h.isin || h.symbol || '';
   $('gsBody').innerHTML = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><h2 id="gsTitle" style="flex:1;margin:0;font-size:18px">${i != null ? 'Update holding' : 'Add a holding'}</h2><button class="btn ghost" id="gsClose" aria-label="Close">✕</button></div>
@@ -2852,26 +3358,57 @@ function openHold(i){
       <div class="full hint" id="hHint" style="line-height:1.5"></div>
       <div class="full row2" style="justify-content:space-between">${i != null ? '<button type="button" class="btn danger" id="hDel">Remove</button>' : '<span></span>'}<button class="btn primary">Save</button></div>
     </form>`;
-  const hint = () => { $('hHint').innerHTML = INV.CLASS[$('hCls').value].ccy === 'USD' ? '💵 Enter rupee amounts: what you paid in ₹ including the conversion, and today\'s value in ₹ (INDmoney shows both). Dollar statements will be converted for you once importing arrives.' : 'The ISIN (on your CAS or broker statement) lets the app match the same company across Groww and INDstocks.'; };
+  const hint = () => { $('hHint').innerHTML = INV.CLASS[$('hCls').value].ccy === 'USD' ? '💵 Enter rupee amounts: what you paid in ₹ including the conversion, and today\'s value in ₹. Or add your INDmoney statement instead and it converts for you.' : 'For anything in your CAS, adding the CAS is easier than typing. Use this for things the CAS doesn’t cover.'; };
   $('hCls').onchange = () => { const k = $('hCls').value; if(INV.CLASS[k].ccy === 'USD' && $('hAcct').value === 'Groww') $('hAcct').value = 'INDmoney US'; hint(); };
   hint();
   $('gsheet').dataset.hi = i != null ? i : 'new';
   $('gsheet').classList.remove('hidden');
   setTimeout(() => { if(i == null) $('hName').focus(); }, 50);
 }
+// holdings from statements: the figures come from the files, only the cost can be corrected here
+function openImported(i){
+  const h = S.inv.holdings[i], o = S.inv.ovr[h.key], usd = h.valueUsd != null;
+  const src = h.src === 'us' ? 'INDmoney US statement' : 'CDSL CAS';
+  const lots = (h.lots || []).slice(-6).reverse();
+  $('gsBody').innerHTML = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><h2 id="gsTitle" style="flex:1;margin:0;font-size:18px">${esc(h.name)}</h2><button class="btn ghost" id="gsClose" aria-label="Close">✕</button></div>
+    <div class="kv">
+      <span>Account</span><span>${esc(h.account)}${h.folio ? ' · folio ' + esc(h.folio) : ''}</span>
+      <span>${h.isin ? 'ISIN' : 'Ticker'}</span><span>${esc(h.isin || h.symbol || '')}</span>
+      <span>Holding</span><span>${+h.qty.toFixed(6)} ${h.cls === 'mf' ? 'units' : 'shares'}</span>
+      <span>Value</span><span>${money(h.value)}${usd ? ` ($${h.valueUsd.toFixed(2)} at ₹${h.fx}/$)` : ''} · ${src}, ${dShort(h.asOf)}</span>
+      <span>Cost</span><span>${h.costOk ? money(h.invested) : `<span class="costq">${h.invested ? money(h.invested) + ' known, rest missing' : 'not known'}</span>`}${usd ? ` ($${h.costUsd.toFixed(2)} at ₹${h.fxCost}/$ on average)` : ''}</span>
+    </div>
+    ${h.note ? `<div class="flag">ℹ️ <span>${esc(h.note)}</span></div>` : ''}
+    ${lots.length ? `<div class="hint" style="margin:0 0 10px">Latest purchases: ${lots.map(l => `${dShort(l.date)} (${+l.qty.toFixed(3)} for ${money(l.cost)})`).join(', ')}${h.lots.length > 6 ? ` and ${h.lots.length - 6} earlier` : ''}.</div>` : ''}
+    <form id="impForm" class="formgrid">
+      <label class="full">What it cost you in total (₹)<input id="impInv" type="number" min="0" step="any" value="${h.costOk || h.invested ? Math.round(h.invested) : ''}" placeholder="total paid for all ${+h.qty.toFixed(3)}"></label>
+      <div class="full hint" style="line-height:1.5">For a bonus issue the extra shares cost nothing. For a demerger, the cost is the share of the parent company's cost announced at the time (your broker's tax report shows it). Not sure? Use your best estimate: it only affects the gain shown here.</div>
+      <div class="full row2" style="justify-content:space-between">${o ? '<button type="button" class="btn" id="impReset">Use the statement figure again</button>' : '<span></span>'}<button class="btn primary">Save cost</button></div>
+    </form>`;
+  $('gsheet').dataset.hi = i;
+  $('gsheet').classList.remove('hidden');
+}
 $('btnHoldAdd').onclick = () => openHold(null);
+document.addEventListener('click', e => { const b = e.target.closest('[data-ivmore]'); if(b){ S.ivOpen[b.dataset.ivmore] = !S.ivOpen[b.dataset.ivmore]; renderInvest(); } });
 document.addEventListener('click', e => { const b = e.target.closest('[data-hold]'); if(b) openHold(+b.dataset.hold); });
 document.addEventListener('keydown', e => { if(e.key !== 'Enter') return; const b = e.target.closest && e.target.closest('[data-hold]'); if(b) openHold(+b.dataset.hold); });
 $('gsheet').addEventListener('submit', e => {
+  if(e.target.id === 'impForm'){
+    e.preventDefault(); e.stopImmediatePropagation();
+    const h = S.inv.holdings[+$('gsheet').dataset.hi], v = $('impInv').value;
+    if(v === ''){ delete S.inv.ovr[h.key]; } else S.inv.ovr[h.key] = {invested: Math.max(0, +v || 0)};
+    invRebuild(); save(); closeGoal(); render(); toast('Cost saved'); return;
+  }
   if(e.target.id !== 'holdForm') return; e.preventDefault(); e.stopImmediatePropagation();
   const i = $('gsheet').dataset.hi, code = $('hCode').value.trim().toUpperCase(), isIsin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(code);
   const old = i !== 'new' ? S.inv.holdings[+i] : null;
   const h = INV.clean({id: old ? old.id : undefined, name: $('hName').value, cls: $('hCls').value, account: $('hAcct').value, isin: isIsin ? code : '', symbol: isIsin ? '' : code,
-    qty: $('hQty').value, invested: $('hInv').value, value: $('hVal').value, asOf: $('hAsOf').value || isoDay(new Date()), src: old ? old.src : 'manual'});
+    qty: $('hQty').value, invested: $('hInv').value, value: $('hVal').value, asOf: $('hAsOf').value || isoDay(new Date()), src: 'manual'});
   if(old) S.inv.holdings[+i] = h; else S.inv.holdings.push(h);
   invRecord(); save(); closeGoal(); render(); toast(old ? 'Holding updated' : 'Holding added');
 }, true);
 $('gsheet').addEventListener('click', e => {
+  if(e.target.id === 'impReset'){ delete S.inv.ovr[S.inv.holdings[+$('gsheet').dataset.hi].key]; invRebuild(); save(); closeGoal(); render(); toast('Back to the statement figure'); return; }
   if(e.target.id !== 'hDel') return;
   if(e.target.dataset.armed !== '1'){ e.target.dataset.armed = '1'; e.target.textContent = 'Tap again to remove'; return; }
   S.inv.holdings.splice(+$('gsheet').dataset.hi, 1); invRecord(); save(); closeGoal(); render(); toast('Holding removed');
