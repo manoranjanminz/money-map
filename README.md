@@ -14,6 +14,9 @@ A personal finance tracker for Indian bank statements. Add your statement (Excel
 
 Once installed it opens full-screen and works offline.
 
+## Investments
+Switch to **📈 Investments** at the top to see your portfolio: total value, what you invested and your gain, how it's spread (by kind, by account, rupee vs dollar), and your biggest positions, with single companies above your chosen limit flagged. The same company held in two accounts (e.g. Groww and INDstocks, matched by ISIN) counts as one position. Holdings are typed in for now; importing from CAS, CAMS, Groww and INDmoney statements is next. Your holdings total feeds into Net worth automatically.
+
 ## What it understands
 - SBI, HDFC, Kotak and similar layouts: `WDL TFR` / `DEP TFR` codes, wrapped PDF rows, Excel exports that are really text files.
 - UPI narrations, company legal names (Bundl → Swiggy, Kiranakart → Zepto, ANI → Ola), shop QR codes vs. people.
@@ -24,8 +27,9 @@ Once installed it opens full-screen and works offline.
 |---|---|
 | `index.html` | The whole app (UI, with `src/core.js` and `src/officecrypto.js` bundled in) |
 | `src/core.js` | Statement parsing and categorising, no browser needed |
+| `src/invest.js` | Portfolio maths: merging holdings across accounts, allocation, concentration |
 | `src/officecrypto.js` | Opens password-protected .xlsx files in the browser (WebCrypto) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installable app: offline cache, home-screen icon, share target |
-| `tests/` | `node --test tests/core.test.js` (runs automatically on every push) |
+| `tests/` | `node --test tests/core.test.js tests/invest.test.js` (runs automatically on every push) |
 
 When changing the app, bump `VERSION` in `sw.js` so installed copies pick up new icons and files.

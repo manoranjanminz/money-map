@@ -26,6 +26,7 @@
   --good:#18794e; --warn:#b26b00; --bad:#c4352f;
   --pos:#18794e; --neg:#0b0b0b; --danger:#c4352f;
   --radius:14px;
+  --c1:#257de0; --c2:#f47230; --c3:#00b894; --c4:#f2a600; --c5:#ee7fac; --c6:#008a17;
 }
 @media (prefers-color-scheme: dark){
   :root:where(:not([data-theme="light"])){
@@ -36,6 +37,7 @@
     --s-in:#3987e5; --s-out:#d95926; --s-save:#199e70; --s-uns:#4a4945; --s-big:#77766f;
     --good:#4cc38a; --warn:#e0a63a; --bad:#e66767;
     --pos:#4cc38a; --neg:#f0efec; --danger:#e66767;
+    --c1:#338ced; --c2:#e76624; --c3:#00a888; --c4:#d28e05; --c5:#e24d8b; --c6:#0aac23;
   }
 }
 *{box-sizing:border-box}
@@ -313,6 +315,41 @@ td.desc{cursor:pointer}
 .pinrow input,#ruleQ{font-size:16px;padding:9px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit}
 .pinrow input{width:120px}
 .pinrow input::placeholder{letter-spacing:0}
+/* spending / investments switch */
+.viewsw{display:flex;margin:-8px 0 18px;padding:4px;max-width:360px}
+.viewsw button{flex:1;padding:8px 12px;font-size:14px}
+/* investments */
+.ivstack{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--surface-2);gap:2px;margin:4px 0 12px}
+.ivstack i{display:block;height:100%}
+.ivrow{display:grid;grid-template-columns:14px 1fr auto auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);font-size:14px}
+.ivrow:last-child{border-bottom:0}
+.ivrow .sw{width:10px;height:10px;border-radius:3px}
+.ivrow .meta,.hold .meta{color:var(--muted);font-size:12px}
+.ivrow .v,.hold .v{font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+.ivrow .p{color:var(--text-2);font-size:13px;min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+.conc{display:grid;grid-template-columns:1fr 120px 48px;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);font-size:14px}
+.conc:last-child{border-bottom:0}
+.conc .nm,.conc .meta{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conc .bar{margin-top:0;height:8px;position:relative}
+.conc .bar i{background:var(--accent)}
+.conc.over .bar i{background:var(--warn)}
+.conc .bar .lim{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--text-2);border-radius:1px}
+.conc .p{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;font-size:13px}
+.conc.over .p{color:var(--warn)}
+.flag{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--text-2);padding:10px 12px;background:var(--surface-2);border-radius:10px;margin-bottom:10px}
+.flag b{color:var(--text)}
+.hgroup{font-size:12px;font-weight:600;color:var(--text-2);text-transform:uppercase;letter-spacing:.04em;padding:14px 0 4px;display:flex;justify-content:space-between;gap:10px}
+.hgroup:first-child{padding-top:0}
+.hold{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;padding:9px 6px;border-bottom:1px solid var(--border);font-size:14px;cursor:pointer;border-radius:8px}
+.hold:hover{background:var(--surface-2)}
+.hold .nm{font-weight:500;min-width:0;overflow-wrap:anywhere}
+.hold .g{font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums}
+.acct{display:inline-block;font-size:11px;background:var(--surface-2);border:1px solid var(--border);border-radius:999px;padding:0 7px;margin-right:4px;color:var(--text-2)}
+.up-g{color:var(--good)} .dn-g{color:var(--bad)}
+.nextlist{margin:8px 0 0;padding-left:18px;color:var(--text-2);font-size:13.5px;line-height:1.7}
+.nextlist b{color:var(--text);font-weight:600}
+@media (max-width:820px){.conc{grid-template-columns:1fr 80px 44px}}
+@media (max-width:560px){#invest .lbl{display:none}}
 </style>
 </head>
 <body>
@@ -325,6 +362,9 @@ td.desc{cursor:pointer}
     <button class="btn ghost hidden" id="btnClear">Clear<span class="lbl"> data</span></button>
     <button class="btn primary hidden" id="btnAdd">+ Add<span class="lbl"> statement</span></button>
   </header>
+  <div class="seg viewsw" id="viewSw" role="tablist" aria-label="Section">
+    <button data-view="spend" role="tab">💸 Spending</button><button data-view="invest" role="tab">📈 Investments</button>
+  </div>
 
   <input type="file" id="file" accept=".csv,.txt,.xls,.xlsx,.pdf" multiple class="hidden">
 
@@ -395,7 +435,7 @@ td.desc{cursor:pointer}
         <div id="goals"></div>
       </div>
       <div class="card" id="nwCard">
-        <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><h2>Net worth</h2><p class="sub">What you own minus what you owe. Add investments, deposits and loans yourself; your bank balance comes from your latest statement.</p></div>
+        <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><h2>Net worth</h2><p class="sub">What you own minus what you owe. Your bank balance comes from your latest statement and your holdings from 📈 Investments; add deposits, PF, property and loans yourself.</p></div>
           <button class="btn" id="btnNwAdd" style="font-size:13px">+ Add</button></div>
         <div id="nw"></div>
       </div>
@@ -470,6 +510,42 @@ td.desc{cursor:pointer}
       <div class="more" id="more"></div>
     </div>
     <footer>🔒 Your statements are read on this device only and saved in this browser. Use “Clear data” to remove them.</footer>
+  </section>
+
+  <!-- Investments -->
+  <section id="invest" class="hidden">
+    <div class="stats" id="ivStats"></div>
+    <div id="ivFlags"></div>
+    <div class="grid2" id="ivGrid">
+      <div class="card">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:140px"><h2>How it's spread</h2></div>
+          <div class="seg" id="ivAllocSeg"><button data-al="cls">By kind</button><button data-al="acct">By account</button><button data-al="ccy">Rupee / dollar</button></div></div>
+        <p class="sub" id="ivAllocSub" style="margin-top:6px"></p>
+        <div id="ivAlloc"></div>
+      </div>
+      <div class="card">
+        <div style="display:flex;gap:10px;align-items:center"><h2 style="flex:1;margin:0;white-space:nowrap">Biggest positions</h2>
+          <label class="hint" style="display:inline-flex;gap:6px;align-items:center;white-space:nowrap">Limit<span class="lbl"> per company</span> <select id="ivLimit" class="cat" style="max-width:none"></select></label></div>
+        <p class="sub" id="ivConcSub" style="margin-top:6px"></p>
+        <div id="ivConc"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><h2>Holdings</h2><p class="sub">Everything you hold, grouped by kind. Tap one to update its value. The same company in two accounts is counted as one position above.</p></div>
+        <button class="btn primary" id="btnHoldAdd" style="font-size:13px">+ Add holding</button></div>
+      <div id="ivHold"></div>
+    </div>
+    <div class="card" id="ivNext">
+      <h2>Coming next: import from your statements</h2>
+      <p class="sub" style="margin-bottom:4px">Instead of typing holdings in, you'll be able to add these files and the app will fill everything in, including buy dates for tax.</p>
+      <ul class="nextlist">
+        <li><b>NSDL or CDSL CAS</b>: the monthly email with all your demat holdings and mutual funds</li>
+        <li><b>CAMS detailed statement</b>: your mutual fund purchase history</li>
+        <li><b>Groww</b>: stocks order history (Profile → Reports)</li>
+        <li><b>INDmoney</b>: Indian stocks Holding Statement, and the US Trades Report “since inception”</li>
+      </ul>
+    </div>
+    <footer>🔒 Your holdings are saved in this browser only, and included in your backup file.</footer>
   </section>
 </div>
 <div class="overlay hidden" id="settings" role="dialog" aria-modal="true" aria-labelledby="setTitle">
@@ -1242,6 +1318,84 @@ if(typeof module !== 'undefined') module.exports = OC;
 
 </script>
 <script>
+/* ===== Money Map investments: portfolio maths (pure functions, no DOM) ===== */
+const INV = (() => {
+  // What kind of thing a holding is. `single` = one company, so concentration matters; funds and ETFs are already spread out.
+  const CLASSES = [
+    {k: 'in_stock', n: 'Indian stocks', e: '🇮🇳', ccy: 'INR', single: true},
+    {k: 'mf', n: 'Mutual funds', e: '🧺', ccy: 'INR', single: false},
+    {k: 'in_etf', n: 'Indian ETFs', e: '📦', ccy: 'INR', single: false},
+    {k: 'us_stock', n: 'US stocks', e: '🇺🇸', ccy: 'USD', single: true},
+    {k: 'us_etf', n: 'US ETFs', e: '🌎', ccy: 'USD', single: false},
+    {k: 'other', n: 'Other', e: '🪙', ccy: 'INR', single: false},
+  ];
+  const CLASS = Object.fromEntries(CLASSES.map(c => [c.k, c]));
+  const ACCOUNTS = ['Groww', 'INDstocks', 'INDmoney US', 'Other'];
+  const num = v => { const n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(/[₹$,\s]/g, '')); return isFinite(n) ? n : 0; };
+  const norm = s => String(s || '').toLowerCase().replace(/\b(ltd|limited|inc|corp|corporation|plc|the)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+
+  function clean(h){
+    const cls = CLASS[h.cls] ? h.cls : 'other';
+    return {
+      id: h.id || ('h' + Math.random().toString(36).slice(2, 10)),
+      name: String(h.name || '').trim() || 'Unnamed holding',
+      cls, account: String(h.account || 'Other').trim() || 'Other',
+      isin: String(h.isin || '').trim().toUpperCase(), symbol: String(h.symbol || '').trim().toUpperCase(),
+      qty: num(h.qty), invested: Math.max(0, num(h.invested)), value: Math.max(0, num(h.value)),
+      asOf: h.asOf || null, src: h.src || 'manual',
+    };
+  }
+  // The same company or fund held in two accounts (e.g. Groww and INDstocks) is one position.
+  const keyOf = h => h.isin ? 'isin:' + h.isin : h.symbol ? `sym:${h.cls}:${h.symbol}` : `name:${h.cls}:${norm(h.name)}`;
+
+  function positions(holdings){
+    const map = new Map();
+    for(const raw of holdings){
+      const h = clean(raw), k = keyOf(h);
+      let p = map.get(k);
+      if(!p){ p = {key: k, name: h.name, cls: h.cls, isin: h.isin, symbol: h.symbol, accounts: [], qty: 0, invested: 0, value: 0, parts: []}; map.set(k, p); }
+      p.qty += h.qty; p.invested += h.invested; p.value += h.value; p.parts.push(h);
+      if(!p.accounts.includes(h.account)) p.accounts.push(h.account);
+      if(h.name.length > p.name.length && p.name === 'Unnamed holding') p.name = h.name;
+    }
+    return [...map.values()].map(p => ({...p, gain: p.value - p.invested, gainPct: p.invested > 0 ? (p.value - p.invested) / p.invested : null}))
+      .sort((a, b) => b.value - a.value);
+  }
+
+  function groupBy(holdings, keyFn, labelFn){
+    const m = new Map();
+    for(const h of holdings){ const k = keyFn(h); const g = m.get(k) || {k, n: labelFn(k), value: 0, invested: 0, count: 0}; g.value += h.value; g.invested += h.invested; g.count++; m.set(k, g); }
+    const total = holdings.reduce((s, h) => s + h.value, 0);
+    return [...m.values()].map(g => ({...g, share: total > 0 ? g.value / total : 0})).sort((a, b) => b.value - a.value);
+  }
+
+  function summary(holdings){
+    const H = holdings.map(clean);
+    const value = H.reduce((s, h) => s + h.value, 0), invested = H.reduce((s, h) => s + h.invested, 0);
+    const dates = H.map(h => h.asOf).filter(Boolean).sort();
+    return {
+      count: positions(H).length, value, invested, gain: value - invested, gainPct: invested > 0 ? (value - invested) / invested : null,
+      byClass: groupBy(H, h => h.cls, k => CLASS[k].n),
+      byAccount: groupBy(H, h => h.account, k => k),
+      byCcy: groupBy(H, h => CLASS[h.cls].ccy, k => k === 'USD' ? 'US dollar' : 'Indian rupee'),
+      oldest: dates[0] || null, newest: dates[dates.length - 1] || null,
+    };
+  }
+
+  // Largest positions and which single companies are over your limit (default 15% of the portfolio).
+  function concentration(holdings, limit = 0.15){
+    const P = positions(holdings), total = P.reduce((s, p) => s + p.value, 0);
+    const rows = P.map(p => ({...p, share: total > 0 ? p.value / total : 0, single: CLASS[p.cls].single}));
+    rows.forEach(r => { r.over = r.single && r.share > limit; });
+    const top5 = rows.slice(0, 5).reduce((s, r) => s + r.share, 0);
+    return {rows, total, limit, over: rows.filter(r => r.over), top5, multiAccount: rows.filter(r => r.accounts.length > 1)};
+  }
+
+  return {CLASSES, CLASS, ACCOUNTS, clean, keyOf, positions, summary, concentration, num};
+})();
+if(typeof module !== 'undefined') module.exports = INV;
+</script>
+<script>
 /* ===================== UI ===================== */
 const $ = id => document.getElementById(id);
 const LS_KEY = 'moneymap.v1';
@@ -1250,7 +1404,7 @@ const fmt2 = new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR', m
 const money = v => fmt.format(Math.round(v));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-let S = {txns: [], rules: {}, reviewed: {}, overrides: {}, budgets: {}, monthStart: 1, year: 'all', month: 'all', cat: null, q: '', limit: 60};
+let S = {txns: [], rules: {}, reviewed: {}, overrides: {}, budgets: {}, monthStart: 1, year: 'all', month: 'all', cat: null, q: '', limit: 60, inv: {holdings: [], limit: 0.15, history: []}, view: (() => { try{ return localStorage.getItem('mm.view') === 'invest' ? 'invest' : 'spend'; }catch(e){ return 'spend'; } })(), ivAl: 'cls'};
 
 /* ---------- storage: IndexedDB (large, durable), with localStorage as fallback ---------- */
 const IDB = (() => {
@@ -1270,7 +1424,7 @@ function keepFields(f, t){ for(const k of KEEP) if(t[k] != null) f[k] = t[k]; re
 function snapshot(){
   return {v: 2, savedAt: new Date().toISOString(),
     txns: S.txns.map(t => { const o = {id: t.id, date: t.date, desc: t.desc, amount: t.amount}; for(const k of KEEP) if(t[k] != null) o[k] = t[k]; return o; }),
-    rules: S.rules, reviewed: S.reviewed, overrides: S.overrides, holder: S.holder || null, customCats: S.customCats || [], lastBackup: S.lastBackup || null, monthStart: S.monthStart || 1, salMode: S.salMode || 'earned', budgets: S.budgets || {}, settled: S.settled || {}, goals: S.goals || [], assets: S.assets || []};
+    rules: S.rules, reviewed: S.reviewed, overrides: S.overrides, holder: S.holder || null, customCats: S.customCats || [], lastBackup: S.lastBackup || null, monthStart: S.monthStart || 1, salMode: S.salMode || 'earned', budgets: S.budgets || {}, settled: S.settled || {}, goals: S.goals || [], assets: S.assets || [], inv: S.inv};
 }
 let saveT = null, storageMode = 'idb';
 function save(){
@@ -1299,7 +1453,7 @@ function applyData(d){
   try{
     if(d && Array.isArray(d.txns)){
       S.rules = d.rules || {}; S.reviewed = d.reviewed || {}; S.overrides = d.overrides || {}; S.holder = d.holder || null;
-      S.customCats = Array.isArray(d.customCats) ? d.customCats : []; S.lastBackup = d.lastBackup || null; S.monthStart = +d.monthStart || 1; S.salMode = d.salMode === 'spend' ? 'spend' : 'earned'; S.budgets = d.budgets || {}; S.settled = d.settled || {}; S.goals = d.goals || []; S.assets = d.assets || []; applyCustomCats();
+      S.customCats = Array.isArray(d.customCats) ? d.customCats : []; S.lastBackup = d.lastBackup || null; S.monthStart = +d.monthStart || 1; S.salMode = d.salMode === 'spend' ? 'spend' : 'earned'; S.budgets = d.budgets || {}; S.settled = d.settled || {}; S.goals = d.goals || []; S.assets = d.assets || []; S.inv = invData(d.inv); applyCustomCats();
       (d.txns || []).forEach(t => { if(t.override && t.date && typeof t.amount === 'number') S.overrides[`${t.date}|${t.amount.toFixed(2)}`] = t.override; });
       const RENAMED = {'Health & Fitness': 'Medical', 'Investment Returns': 'Investment Withdrawals'};
       for(const k in S.rules) if(RENAMED[S.rules[k]]) S.rules[k] = RENAMED[S.rules[k]];
@@ -1446,6 +1600,7 @@ let lastPdf = null;
 async function handleFiles(files, password){
   files = Array.from(files || []);
   if(!files.length) return;
+  if(S.view !== 'spend'){ S.view = 'spend'; try{ localStorage.setItem('mm.view', 'spend'); }catch(e){} }   // bank statements belong to the Spending page
   const msgs = [], locked = []; let total = 0, suspicious = false, cardFiles = 0;
   for(const f of files){
     showStatus(`<div class="loading">Reading <b>${esc(f.name)}</b>…</div>`);
@@ -1616,11 +1771,14 @@ function totals(list){
 
 function render(){
   computeCash();
-  const has = S.txns.length > 0;
-  $('empty').classList.toggle('hidden', has);
-  $('dash').classList.toggle('hidden', !has);
-  $('btnAdd').classList.toggle('hidden', !has);
-  $('btnClear').classList.toggle('hidden', !has);
+  const has = S.txns.length > 0, iv = S.view === 'invest';
+  document.querySelectorAll('#viewSw [data-view]').forEach(b => { const on = b.dataset.view === S.view; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  $('invest').classList.toggle('hidden', !iv);
+  $('empty').classList.toggle('hidden', has || iv);
+  $('dash').classList.toggle('hidden', !has || iv);
+  $('btnAdd').classList.toggle('hidden', !has || iv);
+  $('btnClear').classList.toggle('hidden', !has || iv);
+  if(iv) return renderInvest();
   if(!has) return;
   const months = allMonths();
   const years = [...new Set(months.map(m => m.slice(0, 4)))].sort().reverse();
@@ -2554,13 +2712,16 @@ function latestBalance(){
 }
 function renderNetWorth(){
   const A = S.assets || [], bal = latestBalance();
-  const rows = (bal ? [{name: 'Bank balance', kind: 'from your latest statement', value: bal.value, type: 'asset', auto: true, date: bal.date}] : []).concat(A.map((a, i) => ({...a, i})));
+  const ivs = INV.summary(S.inv.holdings);
+  const rows = (bal ? [{name: 'Bank balance', kind: 'from your latest statement', value: bal.value, type: 'asset', auto: true, date: bal.date}] : [])
+    .concat(S.inv.holdings.length ? [{name: 'Investments', kind: 'from 📈 Investments', value: ivs.value, type: 'asset', auto: true, date: ivs.newest || isoDay(new Date()), link: 'invest'}] : [])
+    .concat(A.map((a, i) => ({...a, i})));
   const own = rows.filter(r => r.type !== 'debt').reduce((s, r) => s + r.value, 0), owe = rows.filter(r => r.type === 'debt').reduce((s, r) => s + r.value, 0);
   const d = s => new Date(s).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'});
   $('nw').innerHTML = (rows.length ? `<div class="rvsum" style="margin-top:0"><span class="big">${own - owe < 0 ? '−' : ''}${money(Math.abs(own - owe))}</span> net worth · ${money(own)} owned${owe ? `, ${money(owe)} owed` : ''}</div>` : '') +
     rows.map(r => `<div class="nwrow"><div><div>${esc(r.name)}</div><div class="meta">${r.type === 'debt' ? 'Loan / owed' : esc(r.kind || 'Asset')} · ${r.auto ? `as of ${d(r.date)}` : `updated ${d(r.updated)}`}</div></div>
       <div class="v" style="${r.type === 'debt' ? 'color:var(--bad)' : ''}">${r.type === 'debt' ? '−' : ''}${money(r.value)}</div>
-      ${r.auto ? '<span></span>' : `<button class="btn ghost" data-nwedit="${r.i}" style="font-size:12.5px;padding:4px 8px">Update</button>`}</div>`).join('') +
+      ${r.link ? `<button class="btn ghost" data-view-go="${r.link}" style="font-size:12.5px;padding:4px 8px">Open</button>` : r.auto ? '<span></span>' : `<button class="btn ghost" data-nwedit="${r.i}" style="font-size:12.5px;padding:4px 8px">Update</button>`}</div>`).join('') +
     (!rows.length ? `<div class="hint" style="line-height:1.5">Add your mutual funds, FDs, PF, PPF, gold or property, and any loans. Your bank balance is added automatically from statements that include a balance column.</div>` : '');
 }
 function openNw(i){
@@ -2579,6 +2740,7 @@ function openNw(i){
 }
 $('btnNwAdd').onclick = () => openNw(null);
 document.addEventListener('click', e => { const b = e.target.closest('[data-nwedit]'); if(b) openNw(+b.dataset.nwedit); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-view-go]'); if(b) setView(b.dataset.viewGo); });
 $('gsheet').addEventListener('submit', e => {
   if(e.target.id !== 'nwForm') return; e.preventDefault(); e.stopImmediatePropagation();
   const i = $('gsheet').dataset.nw, a = {name: $('nwName').value.trim(), kind: $('nwKind').value, type: $('nwType').value, value: +$('nwVal').value || 0, updated: isoDay(new Date())};
@@ -2589,6 +2751,130 @@ $('gsheet').addEventListener('click', e => {
   if(e.target.id !== 'nwDel') return;
   if(e.target.dataset.armed !== '1'){ e.target.dataset.armed = '1'; e.target.textContent = 'Tap again to remove'; return; }
   S.assets.splice(+$('gsheet').dataset.nw, 1); save(); closeGoal(); render();
+});
+
+/* ---------- investments ---------- */
+function invData(d){
+  d = d && typeof d === 'object' ? d : {};
+  return {holdings: Array.isArray(d.holdings) ? d.holdings.map(INV.clean) : [], limit: +d.limit > 0 && +d.limit < 1 ? +d.limit : 0.15, history: Array.isArray(d.history) ? d.history : []};
+}
+const IV_COLOR = {in_stock: 'var(--c1)', mf: 'var(--c2)', in_etf: 'var(--c3)', us_stock: 'var(--c4)', us_etf: 'var(--c5)', other: 'var(--c6)'};
+const AC_COLOR = {Groww: 'var(--c1)', INDstocks: 'var(--c2)', 'INDmoney US': 'var(--c3)', Other: 'var(--c6)'};
+const CY_COLOR = {INR: 'var(--c1)', USD: 'var(--c2)'};
+const pctTxt = v => v == null ? '–' : `${v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(Math.abs(v) < 0.1 ? 1 : 0)}%`;
+const signMoney = v => `${v < 0 ? '−' : '+'}${money(Math.abs(v))}`;
+const dShort = s => s ? new Date(s).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}) : '';
+function invRecord(){
+  const s = INV.summary(S.inv.holdings), day = isoDay(new Date()), H = S.inv.history;
+  const e = {date: day, value: Math.round(s.value), invested: Math.round(s.invested)};
+  if(H.length && H[H.length - 1].date === day) H[H.length - 1] = e; else H.push(e);
+  if(H.length > 400) H.splice(0, H.length - 400);
+}
+function setView(v){ S.view = v; try{ localStorage.setItem('mm.view', v); }catch(e){} render(); window.scrollTo(0, 0); }
+$('viewSw').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if(b && b.dataset.view !== S.view) setView(b.dataset.view); });
+$('ivAllocSeg').addEventListener('click', e => { const b = e.target.closest('[data-al]'); if(b){ S.ivAl = b.dataset.al; renderInvest(); } });
+$('ivLimit').onchange = () => { S.inv.limit = +$('ivLimit').value; save(); renderInvest(); };
+
+function renderInvest(){
+  const H = S.inv.holdings, s = INV.summary(H), C = INV.concentration(H, S.inv.limit);
+  const nAcct = s.byAccount.length, hasH = H.length > 0;
+  // change since the previous day you updated values
+  const hist = S.inv.history, prev = [...hist].reverse().find(x => x.date < isoDay(new Date()));
+  const stale = s.oldest && (Date.now() - new Date(s.oldest)) / 864e5 > 45;
+  $('ivStats').innerHTML = hasH ? `
+    <div class="stat"><div class="label">📈 Portfolio value</div><div class="value">${money(s.value)}</div><div class="note">${prev ? `${signMoney(s.value - prev.value)} since ${dShort(prev.date)}` : `${s.count} position${s.count === 1 ? '' : 's'} in ${nAcct} account${nAcct === 1 ? '' : 's'}`}</div></div>
+    <div class="stat"><div class="label">💰 Invested</div><div class="value">${money(s.invested)}</div><div class="note">What you put in, at cost</div></div>
+    <div class="stat"><div class="label">${s.gain >= 0 ? '🟢' : '🔴'} Gain</div><div class="value" style="color:${s.gain < 0 ? 'var(--bad)' : 'var(--good)'}">${signMoney(s.gain)}</div><div class="note">${s.gainPct == null ? 'Add what you invested to see this' : `${pctTxt(s.gainPct)} overall · not yet adjusted for when you invested`}</div></div>
+    <div class="stat"><div class="label">🗓️ Values as of</div><div class="value" style="font-size:18px;margin-top:8px">${s.newest ? dShort(s.newest) : '–'}</div><div class="note">${stale ? `⚠️ Some values are from ${dShort(s.oldest)}. Update them for a true picture.` : s.oldest && s.oldest !== s.newest ? `Oldest value: ${dShort(s.oldest)}` : 'All values from the same day'}</div></div>` : '';
+
+  // things worth your attention
+  const flags = [];
+  if(C.over.length) flags.push(`⚠️ <span><b>${C.over.map(r => esc(r.name)).join(', ')}</b> ${C.over.length === 1 ? 'is' : 'are each'} more than your ${Math.round(C.limit * 100)}% limit for one company. If ${C.over.length === 1 ? 'it falls' : 'one falls'} sharply, it takes a big piece of the whole portfolio with it. Worth deciding whether to trim or stop adding.</span>`);
+  if(C.multiAccount.length) flags.push(`🔗 <span><b>${C.multiAccount.map(r => esc(r.name)).join(', ')}</b> ${C.multiAccount.length === 1 ? 'is' : 'are'} held in more than one account and counted together here. When selling, tax is worked out separately for each account.</span>`);
+  const manualDup = (S.assets || []).filter(a => a.type !== 'debt' && /^(Mutual funds|Stocks)$/.test(a.kind));
+  if(hasH && manualDup.length) flags.push(`ℹ️ <span>Your holdings now count towards <b>Net worth</b> automatically. You also have ${manualDup.map(a => `“${esc(a.name)}”`).join(', ')} typed in there by hand. Remove ${manualDup.length === 1 ? 'it' : 'them'} on the Spending page so nothing is counted twice.</span>`);
+  $('ivFlags').innerHTML = flags.map(f => `<div class="flag">${f}</div>`).join('');
+
+  $('ivGrid').classList.toggle('hidden', !hasH);
+  if(hasH){
+    // allocation: one stacked bar plus a labelled row per part (colours follow the kind/account, never the rank)
+    const AL = {cls: {g: s.byClass, col: k => IV_COLOR[k], em: k => INV.CLASS[k].e, sub: 'Shares of your portfolio by kind of investment.'},
+      acct: {g: s.byAccount, col: k => AC_COLOR[k] || 'var(--c6)', em: () => '🏦', sub: 'How much sits with each app.'},
+      ccy: {g: s.byCcy, col: k => CY_COLOR[k], em: k => k === 'USD' ? '💵' : '₹', sub: 'Dollar holdings rise and fall with the rupee as well as the market.'}}[S.ivAl] ;
+    document.querySelectorAll('#ivAllocSeg [data-al]').forEach(b => b.classList.toggle('on', b.dataset.al === S.ivAl));
+    $('ivAllocSub').textContent = AL.sub;
+    const tip = g => `<b>${esc(g.n)}</b><br>${money(g.value)} · ${pctTxt(g.share)} of portfolio${g.invested ? `<br>Gain ${signMoney(g.value - g.invested)} (${pctTxt((g.value - g.invested) / g.invested)})` : ''}`;
+    $('ivAlloc').innerHTML = `<div class="ivstack" role="img" aria-label="${esc(AL.g.map(g => `${g.n} ${pctTxt(g.share)}`).join(', '))}">${AL.g.filter(g => g.share > 0).map(g => `<i style="width:${(g.share * 100).toFixed(2)}%;background:${AL.col(g.k)}" data-tip="${tip(g)}"></i>`).join('')}</div>` +
+      AL.g.map(g => `<div class="ivrow" data-tip="${tip(g)}"><span class="sw" style="background:${AL.col(g.k)}"></span><div>${AL.em(g.k)} ${esc(g.n)}<div class="meta">${g.count} holding${g.count === 1 ? '' : 's'}${g.invested ? ` · ${g.value >= g.invested ? 'up' : 'down'} ${pctTxt(Math.abs(g.value - g.invested) / g.invested)}` : ''}</div></div><div class="v">${money(g.value)}</div><div class="p">${pctTxt(g.share)}</div></div>`).join('');
+
+    // concentration
+    $('ivLimit').innerHTML = [0.05, 0.1, 0.15, 0.2, 0.25].map(v => `<option value="${v}" ${Math.abs(v - C.limit) < 1e-9 ? 'selected' : ''}>${v * 100}%</option>`).join('');
+    $('ivConcSub').textContent = `Your 5 largest make up ${pctTxt(C.top5)} of the portfolio. Single companies above the limit are flagged; funds and ETFs aren't, since they already hold many companies.`;
+    const max = Math.max(C.rows[0] ? C.rows[0].share : 0, C.limit) * 1.08;
+    $('ivConc').innerHTML = C.rows.slice(0, 8).map(r => `<div class="conc ${r.over ? 'over' : ''}" data-tip="<b>${esc(r.name)}</b><br>${money(r.value)} · ${pctTxt(r.share)} of portfolio<br>${esc(r.accounts.join(' + '))}${r.over ? '<br>⚠️ Over your limit for one company' : ''}">
+      <div class="nm">${r.over ? '⚠️ ' : ''}${esc(r.name)}<div class="meta">${INV.CLASS[r.cls].n}${r.accounts.length > 1 ? ' · ' + esc(r.accounts.join(' + ')) : ''}</div></div>
+      <div class="bar"><i style="width:${(r.share / max * 100).toFixed(1)}%"></i>${r.single ? `<span class="lim" style="left:${(C.limit / max * 100).toFixed(1)}%" title="Your limit"></span>` : ''}</div>
+      <div class="p">${(r.share * 100).toFixed(1)}%</div></div>`).join('') + (C.rows.length > 8 ? `<div class="hint" style="margin-top:8px">and ${C.rows.length - 8} smaller position${C.rows.length - 8 === 1 ? '' : 's'}</div>` : '');
+  }
+
+  // holdings list, grouped by kind
+  $('ivHold').innerHTML = hasH ? INV.CLASSES.map(c => {
+    const L = H.map((h, i) => ({...h, i})).filter(h => h.cls === c.k).sort((a, b) => b.value - a.value);
+    if(!L.length) return '';
+    const tot = L.reduce((a, h) => a + h.value, 0);
+    return `<div class="hgroup"><span>${c.e} ${c.n}</span><span>${money(tot)}</span></div>` + L.map(h => {
+      const g = h.invested > 0 ? (h.value - h.invested) / h.invested : null;
+      return `<div class="hold" data-hold="${h.i}" role="button" tabindex="0"><div class="nm">${esc(h.name)}</div><div class="v">${money(h.value)}</div>
+        <div class="meta"><span class="acct">${esc(h.account)}</span>${h.qty ? `${+h.qty.toFixed(4)} ${c.k === 'mf' ? 'units' : 'shares'} · ` : ''}${h.asOf ? 'as of ' + dShort(h.asOf) : ''}</div>
+        <div class="g ${g == null ? '' : g >= 0 ? 'up-g' : 'dn-g'}">${g == null ? '' : `${g >= 0 ? '▲' : '▼'} ${pctTxt(Math.abs(g))} · ${signMoney(h.value - h.invested)}`}</div></div>`;
+    }).join('');
+  }).join('') : `<div class="hero" style="padding:20px 10px 10px"><div style="font-size:34px">📈</div><h2 style="font-size:18px;margin:6px 0">Add your first holding</h2>
+    <p class="hint" style="max-width:440px;margin:0 auto 14px;line-height:1.55">Type in each stock or fund with what you invested and what it's worth now. You'll see how your money is spread, your biggest positions, and your overall gain. Importing from statements is coming next.</p>
+    <button class="btn primary" id="btnHoldAdd2">+ Add holding</button></div>`;
+  $('btnHoldAdd').classList.toggle('hidden', !hasH);
+  if($('btnHoldAdd2')) $('btnHoldAdd2').onclick = () => openHold(null);
+}
+
+function openHold(i){
+  const h = i != null ? S.inv.holdings[i] : {name: '', cls: 'in_stock', account: 'Groww', isin: '', symbol: '', qty: '', invested: '', value: '', asOf: isoDay(new Date())};
+  const accts = [...new Set(INV.ACCOUNTS.concat(S.inv.holdings.map(x => x.account)))];
+  const code = h.isin || h.symbol || '';
+  $('gsBody').innerHTML = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><h2 id="gsTitle" style="flex:1;margin:0;font-size:18px">${i != null ? 'Update holding' : 'Add a holding'}</h2><button class="btn ghost" id="gsClose" aria-label="Close">✕</button></div>
+    <form id="holdForm" class="formgrid">
+      <label>Kind<select id="hCls">${INV.CLASSES.map(c => `<option value="${c.k}" ${c.k === h.cls ? 'selected' : ''}>${c.e} ${c.n}</option>`).join('')}</select></label>
+      <label>Account<select id="hAcct">${accts.map(a => `<option ${a === h.account ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>
+      <label class="full">Name<input id="hName" required value="${esc(h.name)}" placeholder="e.g. HDFC Bank, Parag Parikh Flexi Cap, Apple"></label>
+      <label>ISIN or ticker <span class="hint">(optional)</span><input id="hCode" value="${esc(code)}" placeholder="e.g. INE040A01034 or AAPL" autocapitalize="characters"></label>
+      <label>Quantity <span class="hint">(optional)</span><input id="hQty" type="number" min="0" step="any" value="${h.qty || ''}" placeholder="shares or units"></label>
+      <label>Invested (₹)<input id="hInv" type="number" min="0" step="any" value="${h.invested || ''}" placeholder="what you paid in total"></label>
+      <label>Current value (₹)<input id="hVal" type="number" min="0" step="any" required value="${h.value || ''}"></label>
+      <label class="full">Value as of<input id="hAsOf" type="date" value="${h.asOf || isoDay(new Date())}" max="${isoDay(new Date())}"></label>
+      <div class="full hint" id="hHint" style="line-height:1.5"></div>
+      <div class="full row2" style="justify-content:space-between">${i != null ? '<button type="button" class="btn danger" id="hDel">Remove</button>' : '<span></span>'}<button class="btn primary">Save</button></div>
+    </form>`;
+  const hint = () => { $('hHint').innerHTML = INV.CLASS[$('hCls').value].ccy === 'USD' ? '💵 Enter rupee amounts: what you paid in ₹ including the conversion, and today\'s value in ₹ (INDmoney shows both). Dollar statements will be converted for you once importing arrives.' : 'The ISIN (on your CAS or broker statement) lets the app match the same company across Groww and INDstocks.'; };
+  $('hCls').onchange = () => { const k = $('hCls').value; if(INV.CLASS[k].ccy === 'USD' && $('hAcct').value === 'Groww') $('hAcct').value = 'INDmoney US'; hint(); };
+  hint();
+  $('gsheet').dataset.hi = i != null ? i : 'new';
+  $('gsheet').classList.remove('hidden');
+  setTimeout(() => { if(i == null) $('hName').focus(); }, 50);
+}
+$('btnHoldAdd').onclick = () => openHold(null);
+document.addEventListener('click', e => { const b = e.target.closest('[data-hold]'); if(b) openHold(+b.dataset.hold); });
+document.addEventListener('keydown', e => { if(e.key !== 'Enter') return; const b = e.target.closest && e.target.closest('[data-hold]'); if(b) openHold(+b.dataset.hold); });
+$('gsheet').addEventListener('submit', e => {
+  if(e.target.id !== 'holdForm') return; e.preventDefault(); e.stopImmediatePropagation();
+  const i = $('gsheet').dataset.hi, code = $('hCode').value.trim().toUpperCase(), isIsin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(code);
+  const old = i !== 'new' ? S.inv.holdings[+i] : null;
+  const h = INV.clean({id: old ? old.id : undefined, name: $('hName').value, cls: $('hCls').value, account: $('hAcct').value, isin: isIsin ? code : '', symbol: isIsin ? '' : code,
+    qty: $('hQty').value, invested: $('hInv').value, value: $('hVal').value, asOf: $('hAsOf').value || isoDay(new Date()), src: old ? old.src : 'manual'});
+  if(old) S.inv.holdings[+i] = h; else S.inv.holdings.push(h);
+  invRecord(); save(); closeGoal(); render(); toast(old ? 'Holding updated' : 'Holding added');
+}, true);
+$('gsheet').addEventListener('click', e => {
+  if(e.target.id !== 'hDel') return;
+  if(e.target.dataset.armed !== '1'){ e.target.dataset.armed = '1'; e.target.textContent = 'Tap again to remove'; return; }
+  S.inv.holdings.splice(+$('gsheet').dataset.hi, 1); invRecord(); save(); closeGoal(); render(); toast('Holding removed');
 });
 
 /* ---------- month in review ---------- */
