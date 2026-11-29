@@ -343,10 +343,13 @@ td.desc{cursor:pointer}
 .flag b{color:var(--text)}
 .hgroup{font-size:12px;font-weight:600;color:var(--text-2);text-transform:uppercase;letter-spacing:.04em;padding:14px 0 4px;display:flex;justify-content:space-between;gap:10px}
 .hgroup:first-child{padding-top:0}
-.hold{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;padding:9px 6px;border-bottom:1px solid var(--border);font-size:14px;cursor:pointer;border-radius:8px}
+.hold{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:10px 6px;border-bottom:1px solid var(--border);font-size:14px;cursor:pointer;border-radius:8px}
+.hold .nm .meta,.hold .v .g{display:block;font-size:12px;font-weight:400;margin-top:1px}
+.hold:last-of-type{border-bottom:0}
 .hold:hover{background:var(--surface-2)}
 .hold .nm{font-weight:500;min-width:0;overflow-wrap:anywhere}
-.hold .g{font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums}
+.hold .g{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.hold .g.up-g{color:var(--good)} .hold .g.dn-g{color:var(--bad)}
 .acct{display:inline-block;font-size:11px;background:var(--surface-2);border:1px solid var(--border);border-radius:999px;padding:0 7px;margin-right:4px;color:var(--text-2)}
 .up-g{color:var(--good)} .dn-g{color:var(--bad)}
 .nextlist{margin:8px 0 0;padding-left:18px;color:var(--text-2);font-size:13.5px;line-height:1.7}
@@ -546,7 +549,7 @@ td.desc{cursor:pointer}
       </div>
     </div>
     <div class="card" style="margin-bottom:14px">
-      <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><h2>Holdings</h2><p class="sub">Everything you hold, grouped by kind. Tap one to see where its numbers come from or to fill in a missing cost. The same company in two accounts counts as one position above.</p></div>
+      <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><h2>Holdings</h2><p class="sub">Tap a holding for details or to fill in a missing cost.</p></div>
         <button class="btn" id="btnHoldAdd" style="font-size:13px">+ Add by hand</button></div>
       <div id="ivHold"></div>
     </div>
@@ -3390,9 +3393,10 @@ function renderInvest(){
     const shown = open ? L : L.filter((h, j) => j < 5 || !h.costOk);
     return `<div class="hgroup"><span>${c.e} ${c.n}${c.ccy === 'USD' && usFx ? ` · at ₹${usFx}/$` : ''}</span><span>${money(tot)}</span></div>` + shown.map(h => {
       const g = h.costOk && h.invested > 0 ? (h.value - h.invested) / h.invested : null;
-      return `<div class="hold" data-hold="${h.i}" role="button" tabindex="0"><div class="nm">${esc(h.name)}</div><div class="v">${money(h.value)}</div>
-        <div class="meta"><span class="acct">${esc(h.account)}</span>${h.qty ? `${+h.qty.toFixed(4)} ${c.k === 'mf' ? 'units' : 'shares'} · ` : ''}${h.asOf ? 'as of ' + dShort(h.asOf) : ''}</div>
-        <div class="g ${g == null ? '' : g >= 0 ? 'up-g' : 'dn-g'}">${!h.costOk ? '<span class="costq">cost?</span>' : g == null ? '' : `${g >= 0 ? '▲' : '▼'} ${pctTxt(Math.abs(g))} · ${signMoney(h.value - h.invested)}`}</div></div>`;
+      // one clean line each: name and account on the left, value and return on the right; the rest is in the details sheet
+      return `<div class="hold" data-hold="${h.i}" role="button" tabindex="0">
+        <div class="nm">${esc(h.name)}<span class="meta">${esc(h.account)}</span></div>
+        <div class="v">${money(h.value)}<span class="g ${g == null ? '' : g >= 0 ? 'up-g' : 'dn-g'}">${!h.costOk ? '<span class="costq">cost?</span>' : g == null ? '' : `${g >= 0 ? '+' : '−'}${pctTxt(Math.abs(g))}`}</span></div></div>`;
     }).join('') + (L.length > 7 ? `<div class="more" style="justify-content:flex-start;margin:6px 0 4px"><button class="btn ghost" data-ivmore="${c.k}" style="font-size:13px">${open ? 'Show fewer' : `Show all ${L.length}`}</button></div>` : '');
   }).join('') : `<div class="hero" style="padding:20px 10px 10px"><div style="font-size:34px">📈</div><h2 style="font-size:18px;margin:6px 0">See all your investments in one place</h2>
     <p class="hint" style="max-width:460px;margin:0 auto 14px;line-height:1.55">Add your CAS and broker reports below and every holding fills in by itself, with its value and what you paid. You'll see how your money is spread, your biggest positions, and your gain. You can also type holdings in by hand.</p>
