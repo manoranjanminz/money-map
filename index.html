@@ -5028,7 +5028,7 @@ async function refreshLiquid(force){
   try{
     const d = await getJSON(LIQUID_URL);
     if(d && Array.isArray(d.funds)){
-      L.live = {at: now, asOf: d.asOf || '', funds: d.funds};
+      S.liq.live = {at: now, asOf: d.asOf || '', funds: d.funds};   // S.liq, not L: rendering meanwhile replaces the object
       save();
     }
   }catch(e){
@@ -5171,7 +5171,10 @@ $('liqCustomList').addEventListener('click', e => {
   S.liq.custom.splice(+b.dataset.delcus, 1); save(); renderLiquid();
 });
 
-lockGate().then(load).then(render).then(takeShared).then(() => { refreshPrices(); if(S.view === 'liquid') refreshLiquid(); });
+lockGate().then(load).then(render).then(takeShared).then(() => { refreshPrices(false, true); if(S.view === 'liquid') refreshLiquid(); });
+// back to the app after a while: fresh quotes
+let pxHidden = 0;
+document.addEventListener('visibilitychange', () => { if(document.hidden) pxHidden = Date.now(); else if(Date.now() - pxHidden > 5 * 6e4) refreshPrices(false, true); });
 </script>
 </body>
 </html>
