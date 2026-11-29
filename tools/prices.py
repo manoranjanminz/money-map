@@ -105,7 +105,7 @@ def bse():
 LIQUID_CATS = (
     ('overnight', re.compile(r'overnight\s+fund', re.I)),
     ('liquid', re.compile(r'liquid\s+fund', re.I)),
-    ('ultrashort', re.compile(r'ultra\s+short\s+duration', re.I)),
+    ('ultrashort', re.compile(r'ultra\s+short', re.I)),
     ('moneymarket', re.compile(r'money\s+market', re.I)),
     ('arbitrage', re.compile(r'arbitrage\s+fund', re.I)),
 )
@@ -131,6 +131,9 @@ def amfi(liquid_meta=None):
         if not head: print('AMFI', url, 'no header'); continue
         col = lambda name: next(i for i, h in enumerate(head) if name.lower() in h.lower())
         i_isin1, i_isin2, i_nav, i_date, i_name = col('Payout'), col('Reinvestment'), col('Net Asset Value'), col('Date'), col('Scheme Name')
+        # newer files put the plan (Direct/Regular) and option (Growth/IDCW) in their own columns
+        i_plan = next((i for i, h in enumerate(head) if h.strip().lower() == 'plan'), None)
+        i_opt = next((i for i, h in enumerate(head) if h.strip().lower() == 'option'), None)
         out, latest, cur_cat = {}, None, None
 
         for line in lines:
@@ -148,7 +151,8 @@ def amfi(liquid_meta=None):
                 if len(isin) == 12 and isin.startswith('IN'): out[isin] = [round(nav, 4), day]
             if liquid_meta is not None and cur_cat and len(isin1) == 12 and isin1.startswith('INF') and nav > 0:
                 sname = f[i_name].strip()
-                if _is_direct_growth(sname):
+                full = ' '.join([sname] + [f[i].strip() for i in (i_plan, i_opt) if i is not None])
+                if _is_direct_growth(full):
                     liquid_meta[isin1] = {'isin': isin1, 'name': sname, 'cat': cur_cat, 'nav': round(nav, 4), 'date': day}
             latest = max(latest or day, day)
         print('AMFI', url, len(out), 'ISINs, latest', latest)
