@@ -2248,66 +2248,69 @@ const LIQ = (() => {
 
   // Indicative Indian rates (verified baseline; editable in app and live-updated for MFs via AMFI feed).
   // Bank savings slabs are progressive: [[upperLimitINR, ratePct], ...].
+  // Bank savings slabs are progressive: [[upperLimitINR, ratePct], ...] — each rate applies only to the slice in its slab.
+  // Checked on 29 Nov 2026 against the banks' own rate pages (date each took effect in `asOf`). Rates change: re-check,
+  // or add your own bank below the defaults in the app.
   const DEFAULT_INSTRUMENTS = [
     {
       id: 'idfc-savings', name: 'IDFC First Bank Savings', kind: 'savings', risk: 'bank',
-      liquidity: 'instant', minDays: 0, verified: '2026-11',
-      slabs: [[500000, 3.0], [1000000, 7.25], [Infinity, 7.0]],
-      note: 'Monthly interest credit; 7.25% applies only to the slice between ₹5L and ₹10L.',
+      liquidity: 'instant', minDays: 0, verified: '2026-11', asOf: '2026-09-01',
+      slabs: [[300000, 2.5], [2500000, 7.0], [50000000, 6.25], [Infinity, 5.0]],
+      note: 'Monthly interest credit; 7% applies only to the slice between ₹3L and ₹25L (rates from 1 Sep 2026).',
     },
     {
       id: 'au-savings', name: 'AU Small Finance Bank Savings', kind: 'savings', risk: 'bank',
-      liquidity: 'instant', minDays: 0, verified: '2026-11',
-      slabs: [[100000, 3.0], [500000, 5.0], [1000000, 7.0], [Infinity, 7.25]],
-      note: 'Monthly interest credit; Small Finance Bank (stay ≤ ₹5L per bank for DICGC cover).',
+      liquidity: 'instant', minDays: 0, verified: '2026-11', asOf: '2026-10-01',
+      slabs: [[300000, 2.5], [500000, 2.75], [1000000, 3.5], [Infinity, 6.5]],
+      note: 'Monthly interest credit; 6.5% only on the slice above ₹10L (rates from 1 Oct 2026). Small Finance Bank: stay ≤ ₹5L per bank for DICGC cover.',
     },
     {
-      id: 'equitas-savings', name: 'Equitas / Ujjivan SFB Savings', kind: 'savings', risk: 'bank',
-      liquidity: 'instant', minDays: 0, verified: '2026-11',
-      slabs: [[100000, 3.5], [500000, 7.0], [Infinity, 7.5]],
-      note: 'High slab rate starting above ₹1L; stay ≤ ₹5L per bank for DICGC insurance.',
+      id: 'equitas-savings', name: 'Equitas SFB Savings', kind: 'savings', risk: 'bank',
+      liquidity: 'instant', minDays: 0, verified: '2026-11', asOf: '2025-11-03',
+      slabs: [[500000, 2.75], [1000000, 3.5], [250000000, 6.5], [Infinity, 7.0]],
+      note: 'Quarterly interest credit; 6.5% only on the slice above ₹10L. Stay ≤ ₹5L per bank for DICGC insurance.',
     },
     {
       id: 'indusind-savings', name: 'IndusInd Bank Savings', kind: 'savings', risk: 'bank',
-      liquidity: 'instant', minDays: 0, verified: '2026-11',
-      slabs: [[100000, 3.5], [1000000, 5.0], [Infinity, 6.75]],
-      note: 'Full-service private bank with tiered rates.',
+      liquidity: 'instant', minDays: 0, verified: '2026-11', asOf: '2026-03-01',
+      slabs: [[100000, 2.5], [2500000, 3.0], [Infinity, 4.0]],
+      note: 'Tiered rates from 1 Mar 2026: 2.5% to ₹1L, 3% to ₹25L, 4% above.',
     },
     {
-      id: 'bigbank-savings', name: 'HDFC / ICICI / SBI Regular Savings', kind: 'savings', risk: 'bank',
-      liquidity: 'instant', minDays: 0, verified: '2026-11',
-      slabs: [[Infinity, 2.75]],
-      note: 'Standard large-bank savings rate; consider enabling Auto-Sweep FD on idle cash.',
+      id: 'bigbank-savings', name: 'HDFC / SBI Regular Savings', kind: 'savings', risk: 'bank',
+      liquidity: 'instant', minDays: 0, verified: '2026-11', asOf: '2025-06-24',
+      slabs: [[Infinity, 2.5]],
+      note: 'Flat 2.5% on all balances; consider enabling Auto-Sweep FD on idle cash.',
     },
     {
       id: 'autosweep-fd', name: 'Auto-Sweep / Sweep-in FD (Private/PSU)', kind: 'fd', risk: 'bank',
-      liquidity: 'instant', minDays: 7, threshold: 25000, rate: 6.75, verified: '2026-11',
-      note: 'Surplus above ~₹25k auto-sweeps into FD units; breaks automatically on UPI/debit.',
+      liquidity: 'instant', minDays: 7, threshold: 25000, rate: 5.75, verified: 'estimate',
+      note: 'Estimate: swept money earns the FD rate for the time it stays, less any early-break cut, so short stays earn well below the 1-year FD rate. Check your bank\'s sweep terms.',
     },
     {
       id: 'sfb-short-fd', name: 'Small Finance Bank Short FD (91–180d)', kind: 'fd', risk: 'bank',
-      liquidity: 'days', minDays: 91, earlyPenalty: 1.0, rate: 7.50, verified: '2026-11',
-      note: 'Fixed rate; breaking before maturity usually cuts interest by ~1%.',
+      liquidity: 'days', minDays: 91, earlyPenalty: 1.0, rate: 6.25, verified: '2026-11',
+      note: 'Small finance banks pay about 4.75–6.5% for 91–180 days (Equitas 5.25%); breaking early usually cuts interest by ~1%.',
     },
     {
       id: 'tbill-91', name: 'RBI 91-Day Treasury Bill (Sovereign)', kind: 'tbill', risk: 'bank',
-      liquidity: 'short', minDays: 91, rate: 6.50, verified: '2026-11',
-      note: 'Zero default risk (Govt of India) via RBI Retail Direct or broker; hold 91 days.',
+      liquidity: 'short', minDays: 91, rate: 5.88, verified: '2026-11', asOf: '2026-11-25',
+      note: 'Zero default risk (Govt of India) via RBI Retail Direct or broker; hold 91 days. Cut-off yield 5.88% at the 25 Nov 2026 auction.',
     },
     {
       id: 'tbill-364', name: 'RBI 364-Day Treasury Bill (Sovereign)', kind: 'tbill', risk: 'bank',
-      liquidity: 'yearplus', minDays: 364, rate: 6.60, verified: '2026-11',
-      note: 'Sovereign guarantee locked for 1 year; taxed at slab rate on maturity.',
+      liquidity: 'yearplus', minDays: 364, rate: 6.64, verified: '2026-11', asOf: '2026-11-25',
+      note: 'Sovereign guarantee locked for 1 year; taxed at slab rate on maturity. Cut-off yield 6.64% at the 25 Nov 2026 auction.',
     },
   ];
 
-  // Fallback MF category benchmarks when live AMFI liquid.json hasn't synced yet.
+  // Category medians of Direct Growth funds from the AMFI feed of 29 Nov 2026 (annualised %).
   const BASELINE_FUNDS = [
-    {cat: 'overnight', name: 'Overnight Fund (Direct Growth benchmark)', r1m: 6.35, r3m: 6.40, r6m: 6.45, r1y: 6.55, indicative: true},
-    {cat: 'liquid', name: 'Liquid Fund (Direct Growth benchmark)', r1m: 6.80, r3m: 6.90, r6m: 6.95, r1y: 7.10, indicative: true},
-    {cat: 'ultrashort', name: 'Ultra Short Duration Fund (Direct Growth benchmark)', r1m: 7.05, r3m: 7.15, r6m: 7.25, r1y: 7.40, indicative: true},
-    {cat: 'moneymarket', name: 'Money Market Fund (Direct Growth benchmark)', r1m: 7.15, r3m: 7.25, r6m: 7.35, r1y: 7.50, indicative: true},
-    {cat: 'arbitrage', name: 'Arbitrage Fund (Direct Growth benchmark)', r1m: 7.10, r3m: 7.35, r6m: 7.45, r1y: 7.60, indicative: true},
+    {cat: 'overnight', name: 'Overnight Fund (Direct Growth benchmark)', r1m: 5.72, r3m: 5.42, r6m: 5.33, r1y: 5.28, indicative: true},
+    {cat: 'liquid', name: 'Liquid Fund (Direct Growth benchmark)', r1m: 7.07, r3m: 6.23, r6m: 6.60, r1y: 6.53, indicative: true},
+    {cat: 'ultrashort', name: 'Ultra Short Duration Fund (Direct Growth benchmark)', r1m: 7.18, r3m: 5.41, r6m: 6.96, r1y: 6.09, indicative: true},
+    {cat: 'moneymarket', name: 'Money Market Fund (Direct Growth benchmark)', r1m: 7.44, r3m: 5.99, r6m: 7.51, r1y: 6.41, indicative: true},
+    {cat: 'arbitrage', name: 'Arbitrage Fund (Direct Growth benchmark)', r1m: 8.68, r3m: 6.80, r6m: 7.64, r1y: 6.59, indicative: true},
   ];
 
   const MF_PROFILES = {
@@ -2444,12 +2447,12 @@ const LIQ = (() => {
         ? blendedSavingsRate(inst.slabs, amount)
         : Number(inst.rate || 0);
 
-      // Account for Auto-Sweep threshold (idle portion below threshold earns ~2.75%)
+      // Account for Auto-Sweep threshold (idle portion below threshold earns the 2.5% savings rate)
       if(inst.threshold && amount > inst.threshold){
         const swept = amount - inst.threshold;
-        grossRate = +(((inst.threshold * 2.75) + (swept * grossRate)) / amount).toFixed(3);
+        grossRate = +(((inst.threshold * 2.5) + (swept * grossRate)) / amount).toFixed(3);
       } else if(inst.threshold && amount <= inst.threshold){
-        grossRate = 2.75;
+        grossRate = 2.5;
       }
 
       // Early break / exit load adjustment over the chosen horizon
@@ -2528,7 +2531,7 @@ const LIQ = (() => {
       const bigBank = rows.find(r => r.id === 'bigbank-savings');
       if(bigBank && best.id !== bigBank.id){
         const extra = best.netHorizon - bigBank.netHorizon;
-        if(extra > 100) tips.push(`Moving ${formatInr(amount)} out of a ~2.75% regular savings account earns about ${formatInr(extra)} extra after tax over this horizon.`);
+        if(extra > 100) tips.push(`Moving ${formatInr(amount)} out of a 2.5% regular savings account earns about ${formatInr(extra)} extra after tax over this horizon.`);
       }
     }
 
