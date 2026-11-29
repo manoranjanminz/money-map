@@ -22,9 +22,6 @@ jobs:
         run: git clone -q --depth 1 -b prices "https://github.com/${{ github.repository }}.git" out || mkdir -p out
       - name: Fetch prices
         run: python tools/prices.py
-      - name: Check the fund history source answers browsers
-        run: |
-          curl -s -D - -o /dev/null -H "Origin: https://example.github.io" https://api.mfapi.in/mf/120503 | grep -i -E "^HTTP|access-control" || true
       - name: Publish to the prices branch
         run: |
           cd out

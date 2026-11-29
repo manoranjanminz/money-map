@@ -1,10 +1,10 @@
 """Daily closing prices for every Indian listed share/ETF (NSE, BSE as fallback) and every mutual fund NAV (AMFI),
 keyed by ISIN. Covers the whole market, so the published file says nothing about anyone's holdings.
 Writes out/in.json: {"asOf": {...}, "p": {ISIN: [price, "YYYY-MM-DD"]}}
-Also keeps past closes of every NSE share in out/h/<ISIN>.json ({"p": [[YYYYMMDD, close], ...]}: every trading day of
-the last ~400 days, month-end closes before that, back to 2019), and out/codes.json, the AMFI scheme code and name of
-every fund ISIN, so the app can fetch a fund's past NAVs from mfapi.in. Prices are as traded (not adjusted for splits
-or bonuses); the app replays those events itself."""
+Also keeps past prices in out/h/<ISIN>.json ({"p": [[YYYYMMDD, price], ...]}) for the growth chart:
+- every NSE share: each trading day of the last ~400 days, month-end closes before that, back to 2019
+- every mutual fund (AMFI NAV history): each day of the last ~120 days, Fridays before that for a year, then month ends
+Prices are as traded (not adjusted for splits or bonuses); the app replays those events itself."""
 import csv, datetime as dt, glob, io, json, os, sys, time, urllib.request, zipfile
 
 UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36',
@@ -44,6 +44,32 @@ def nse_day(d):
     except Exception:
         return {}
 
+def amfi_day(d):
+    """{ISIN: NAV} for every fund on one day, from AMFI's NAV history report, or {} if there is none."""
+    url = f"https://portal.amfiindia.com/DownloadNAVHistoryReport_Po.aspx?frmdt={d:%d-%b-%Y}&todt={d:%d-%b-%Y}"
+    try: text = get(url, tries=2).decode('utf-8', 'replace')
+    except Exception as e: print('AMFI history', d, e); return {}
+    lines = text.splitlines()
+    head = next((l.split(';') for l in lines if l.startswith('Scheme Code')), None)
+    if not head: return {}
+    def col(*names):
+        for i, h in enumerate(head):
+            if any(n.lower() in h.lower() for n in names): return i
+        return None
+    i1, i2, inav = col('Payout', 'Growth'), col('Reinvestment'), col('Net Asset Value')
+    if i1 is None or inav is None: print('AMFI history: unexpected columns', head); return {}
+    out = {}
+    for line in lines:
+        f = line.split(';')
+        if len(f) < len(head) or not f[0].strip().isdigit(): continue
+        try: nav = float(f[inav])
+        except ValueError: continue
+        for i in (i1, i2):
+            if i is None: continue
+            isin = f[i].strip()
+            if len(isin) == 12 and isin.startswith('IN') and nav > 0: out[isin] = nav
+    return out
+
 def nse():
     for d in recent_days():
         url = f"https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_{d:%Y%m%d}_F_0000.csv.zip"
@@ -81,23 +107,22 @@ def amfi():
         col = lambda name: next(i for i, h in enumerate(head) if name.lower() in h.lower())
         i_isin1, i_isin2, i_nav, i_date, i_name = col('Payout'), col('Reinvestment'), col('Net Asset Value'), col('Date'), col('Scheme Name')
         out, latest = {}, None
-        global CODES; CODES = {}
+
         for line in lines:
             f = line.split(';')
             if len(f) < len(head) or not f[0].strip().isdigit(): continue
             try: nav = float(f[i_nav]); day = dt.datetime.strptime(f[i_date].strip(), '%d-%b-%Y').date().isoformat()
             except ValueError: continue
             for isin in (f[i_isin1].strip(), f[i_isin2].strip()):
-                if len(isin) == 12 and isin.startswith('IN'): out[isin] = [round(nav, 4), day]; CODES[isin] = [int(f[0]), f[i_name].strip()]
+                if len(isin) == 12 and isin.startswith('IN'): out[isin] = [round(nav, 4), day]
             latest = max(latest or day, day)
         print('AMFI', url, len(out), 'ISINs, latest', latest)
         if out: return out, latest
     return {}, None
 
-CODES = {}
 KEEP_DAILY = 400
 
-def history(today_closes, today):
+def history(today_closes, today, today_navs=None):
     """Update out/h/*.json with today's closes, and fill in the past on the first run (or if it is incomplete)."""
     os.makedirs('out/h', exist_ok=True)
     H = {}
@@ -111,6 +136,17 @@ def history(today_closes, today):
         for isin, px in closes.items(): H.setdefault(isin, {})[k] = round(px, 4)
         done.add(d.isoformat())
     if today: add(dt.date.fromisoformat(today), {k: v[0] for k, v in today_closes.items()})
+    # funds: kept apart so an ETF's exchange close wins over its NAV
+    F, fund_files = {}, set(meta.get('fund_files', []))
+    for f in glob.glob('out/h/INF*.json'):
+        k = os.path.basename(f)[:-5]
+        if k in fund_files: F[k] = H.pop(k, {})
+    def addf(d, navs):
+        k = int(d.strftime('%Y%m%d'))
+        for isin, px in navs.items(): F.setdefault(isin, {})[k] = round(px, 4)
+        done.add('f:' + d.isoformat())
+    if today_navs:
+        for isin, (px, day) in today_navs.items(): F.setdefault(isin, {})[int(day.replace('-', ''))] = round(px, 4)
     # wanted days: every weekday of the last KEEP_DAILY days, plus the last trading day of each month since 2019
     now, start, fetched = dt.date.today(), dt.date(2019, 1, 1), 0
     t0 = time.time()
@@ -134,6 +170,35 @@ def history(today_closes, today):
             done.add(key)
         m -= 1
         if m == 0: y, m = y - 1, 12
+    # fund NAVs: every day of the last 120 days, Fridays for a year before that, then month ends
+    d = now - dt.timedelta(days=1)
+    while d >= now - dt.timedelta(days=KEEP_DAILY) and time.time() - t0 < 3000:
+        recent = d >= now - dt.timedelta(days=120)
+        if d.weekday() < 5 and (recent or d.weekday() == 4) and 'f:' + d.isoformat() not in done:
+            c = amfi_day(d); fetched += 1
+            if c: addf(d, c)
+            elif not recent:   # a Friday holiday: use Thursday
+                c = amfi_day(d - dt.timedelta(days=1)); fetched += 1
+                if c: addf(d - dt.timedelta(days=1), c)
+            done.add('f:' + d.isoformat())
+        d -= dt.timedelta(days=1)
+    y, m = (now - dt.timedelta(days=KEEP_DAILY)).year, (now - dt.timedelta(days=KEEP_DAILY)).month
+    while (y, m) >= (start.year, start.month) and time.time() - t0 < 3000:
+        key = f'f:{y}-{m:02d}'
+        if key not in done:
+            last = (dt.date(y + (m == 12), m % 12 + 1, 1) - dt.timedelta(days=1))
+            for back in range(6):
+                d = last - dt.timedelta(days=back)
+                c = amfi_day(d); fetched += 1
+                if c: addf(d, c); break
+            done.add(key)
+        m -= 1
+        if m == 0: y, m = y - 1, 12
+    nfund = 0
+    for isin, pts in F.items():
+        if isin in H: continue
+        H[isin] = pts; nfund += 1
+    meta['fund_files'] = sorted(k for k in F if k in H and k.startswith('INF'))
     # keep daily closes for the recent window, only the last close of each month before it
     cut = int((now - dt.timedelta(days=KEEP_DAILY)).strftime('%Y%m%d'))
     for isin, pts in H.items():
@@ -142,29 +207,30 @@ def history(today_closes, today):
             if k < cut: last_of_month[k // 100] = k
         keep = set(last_of_month.values())
         json.dump({'p': [[k, pts[k]] for k in sorted(pts) if k >= cut or k in keep]}, open(f'out/h/{isin}.json', 'w'), separators=(',', ':'))
-    meta['done'] = sorted(x for x in done if len(x) == 7 or x >= (now - dt.timedelta(days=KEEP_DAILY + 10)).isoformat())
+    old = (now - dt.timedelta(days=KEEP_DAILY + 10)).isoformat()
+    meta['done'] = sorted(x for x in done if len(x.replace('f:', '')) == 7 or x.replace('f:', '') >= old)
     json.dump(meta, open('out/h/_meta.json', 'w'))
-    print('history:', len(H), 'shares,', fetched, 'past days fetched in', int(time.time() - t0), 's')
+    print('history:', len(H) - nfund, 'shares,', nfund, 'funds,', fetched, 'past days fetched in', int(time.time() - t0), 's')
 
 def main():
     p, asOf = {}, {}
     eq, d = nse()
-    if eq:
-        asOf['nse'] = d
-        try: history(eq, d)
-        except Exception as e: print('history failed:', e)
+    if eq: asOf['nse'] = d
     else:
         eq, d = bse()
         if eq: asOf['bse'] = d
     p.update(eq)
     mf, d = amfi()
     if mf: asOf['amfi'] = d
+    try: history(eq if asOf.get('nse') else {}, asOf.get('nse'), mf)
+    except Exception as e:
+        import traceback; traceback.print_exc(); print('history failed:', e)
     for k, v in mf.items(): p.setdefault(k, v)   # exchange price wins for ETFs that also have a NAV
     print('equities', len(eq), 'funds', len(mf), asOf)
     if len(eq) < 500 and len(mf) < 1000: sys.exit('Too few prices fetched; not publishing.')
     os.makedirs('out', exist_ok=True)
     json.dump({'v': 1, 'made': dt.datetime.utcnow().strftime('%Y-%m-%dT%H:%MZ'), 'asOf': asOf, 'p': p}, open('out/in.json', 'w'), separators=(',', ':'))
     print('size', os.path.getsize('out/in.json'))
-    if CODES: json.dump(CODES, open('out/codes.json', 'w'), separators=(',', ':'))
+
 
 if __name__ == '__main__': main()
