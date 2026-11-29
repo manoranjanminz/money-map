@@ -1,6 +1,7 @@
 name: Daily prices
 # Every weekday evening after Indian markets close (19:05 IST), publish closing prices for every Indian share/ETF
-# and every mutual fund NAV to the 'prices' branch. The app reads it from there; main is never touched.
+# and every mutual fund NAV to the 'prices' branch, plus past closes of every NSE share (h/) for the growth chart.
+# The app reads it from there; main is never touched.
 on:
   schedule:
     - cron: '35 13 * * 1-5'
@@ -11,19 +12,25 @@ permissions:
 jobs:
   prices:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Get the past prices published so far
+        run: git clone -q --depth 1 -b prices "https://github.com/${{ github.repository }}.git" out || mkdir -p out
       - name: Fetch prices
         run: python tools/prices.py
+      - name: Check the fund history source answers browsers
+        run: curl -s -D - -o /dev/null -H "Origin: https://example.github.io" https://api.mfapi.in/mf/120503 | grep -i -E "^HTTP|access-control" || true
       - name: Publish to the prices branch
         run: |
           cd out
+          rm -rf .git
           git init -q -b prices
           git config user.name "price-bot"
           git config user.email "price-bot@users.noreply.github.com"
-          git add in.json
+          git add -A
           git commit -q -m "Prices $(date -u +%Y-%m-%d)"
           git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" prices

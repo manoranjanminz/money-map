@@ -1,7 +1,11 @@
 """Daily closing prices for every Indian listed share/ETF (NSE, BSE as fallback) and every mutual fund NAV (AMFI),
 keyed by ISIN. Covers the whole market, so the published file says nothing about anyone's holdings.
-Writes out/in.json: {"asOf": {...}, "p": {ISIN: [price, "YYYY-MM-DD"]}}"""
-import csv, datetime as dt, io, json, os, sys, time, urllib.request, zipfile
+Writes out/in.json: {"asOf": {...}, "p": {ISIN: [price, "YYYY-MM-DD"]}}
+Also keeps past closes of every NSE share in out/h/<ISIN>.json ({"p": [[YYYYMMDD, close], ...]}: every trading day of
+the last ~400 days, month-end closes before that, back to 2019), and out/codes.json, the AMFI scheme code and name of
+every fund ISIN, so the app can fetch a fund's past NAVs from mfapi.in. Prices are as traded (not adjusted for splits
+or bonuses); the app replays those events itself."""
+import csv, datetime as dt, glob, io, json, os, sys, time, urllib.request, zipfile
 
 UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36',
       'Accept': '*/*', 'Accept-Language': 'en-US,en;q=0.9'}
@@ -20,6 +24,25 @@ def recent_days(n=10):
     for _ in range(n):
         if d.weekday() < 5: yield d
         d -= dt.timedelta(days=1)
+
+MON3 = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+SERIES = ('EQ', 'BE', 'BZ', 'SM', 'ST')
+
+def nse_day(d):
+    """{ISIN: close} for one trading day, or {} if there is no file (holiday)."""
+    try:
+        raw = get(f"https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_{d:%Y%m%d}_F_0000.csv.zip", tries=1)
+        z = zipfile.ZipFile(io.BytesIO(raw)); rows = csv.DictReader(io.StringIO(z.read(z.namelist()[0]).decode('utf-8', 'replace')))
+        return {r['ISIN'].strip(): float(r['ClsPric']) for r in rows if (r.get('ISIN') or '').strip() and r.get('ClsPric') and (r.get('SctySrs') or '').strip() in SERIES}
+    except Exception:
+        pass
+    if d >= dt.date(2024, 7, 8): return {}
+    try:   # the older bhavcopy format, used before July 2024
+        raw = get(f"https://nsearchives.nseindia.com/content/historical/EQUITIES/{d.year}/{MON3[d.month - 1]}/cm{d:%d}{MON3[d.month - 1]}{d.year}bhav.csv.zip", tries=1)
+        z = zipfile.ZipFile(io.BytesIO(raw)); rows = csv.DictReader(io.StringIO(z.read(z.namelist()[0]).decode('utf-8', 'replace')))
+        return {r['ISIN'].strip(): float(r['CLOSE']) for r in rows if (r.get('ISIN') or '').strip() and r.get('CLOSE') and (r.get('SERIES') or '').strip() in SERIES}
+    except Exception:
+        return {}
 
 def nse():
     for d in recent_days():
@@ -56,24 +79,80 @@ def amfi():
         head = next((l.split(';') for l in lines if l.startswith('Scheme Code')), None)
         if not head: print('AMFI', url, 'no header'); continue
         col = lambda name: next(i for i, h in enumerate(head) if name.lower() in h.lower())
-        i_isin1, i_isin2, i_nav, i_date = col('Payout'), col('Reinvestment'), col('Net Asset Value'), col('Date')
+        i_isin1, i_isin2, i_nav, i_date, i_name = col('Payout'), col('Reinvestment'), col('Net Asset Value'), col('Date'), col('Scheme Name')
         out, latest = {}, None
+        global CODES; CODES = {}
         for line in lines:
             f = line.split(';')
             if len(f) < len(head) or not f[0].strip().isdigit(): continue
             try: nav = float(f[i_nav]); day = dt.datetime.strptime(f[i_date].strip(), '%d-%b-%Y').date().isoformat()
             except ValueError: continue
             for isin in (f[i_isin1].strip(), f[i_isin2].strip()):
-                if len(isin) == 12 and isin.startswith('IN'): out[isin] = [round(nav, 4), day]
+                if len(isin) == 12 and isin.startswith('IN'): out[isin] = [round(nav, 4), day]; CODES[isin] = [int(f[0]), f[i_name].strip()]
             latest = max(latest or day, day)
         print('AMFI', url, len(out), 'ISINs, latest', latest)
         if out: return out, latest
     return {}, None
 
+CODES = {}
+KEEP_DAILY = 400
+
+def history(today_closes, today):
+    """Update out/h/*.json with today's closes, and fill in the past on the first run (or if it is incomplete)."""
+    os.makedirs('out/h', exist_ok=True)
+    H = {}
+    for f in glob.glob('out/h/*.json'):
+        try: H[os.path.basename(f)[:-5]] = {int(a): b for a, b in json.load(open(f))['p']}
+        except Exception: pass
+    meta = json.load(open('out/h/_meta.json')) if os.path.exists('out/h/_meta.json') else {'done': []}
+    done = set(meta['done'])
+    def add(d, closes):
+        k = int(d.strftime('%Y%m%d'))
+        for isin, px in closes.items(): H.setdefault(isin, {})[k] = round(px, 4)
+        done.add(d.isoformat())
+    if today: add(dt.date.fromisoformat(today), {k: v[0] for k, v in today_closes.items()})
+    # wanted days: every weekday of the last KEEP_DAILY days, plus the last trading day of each month since 2019
+    now, start, fetched = dt.date.today(), dt.date(2019, 1, 1), 0
+    t0 = time.time()
+    d = now - dt.timedelta(days=1)
+    while d >= now - dt.timedelta(days=KEEP_DAILY):
+        if d.weekday() < 5 and d.isoformat() not in done and time.time() - t0 < 2400:
+            c = nse_day(d); fetched += 1; time.sleep(0.3)
+            if c: add(d, c)
+            else: done.add(d.isoformat())     # holiday: don't ask again
+        d -= dt.timedelta(days=1)
+    y, m = (now - dt.timedelta(days=KEEP_DAILY)).year, (now - dt.timedelta(days=KEEP_DAILY)).month
+    while (y, m) >= (start.year, start.month):
+        key = f'{y}-{m:02d}'
+        if key not in done and time.time() - t0 < 2400:
+            last = (dt.date(y + (m == 12), m % 12 + 1, 1) - dt.timedelta(days=1))
+            for back in range(7):
+                d = last - dt.timedelta(days=back)
+                if d.weekday() >= 5: continue
+                c = nse_day(d); fetched += 1; time.sleep(0.3)
+                if c: add(d, c); break
+            done.add(key)
+        m -= 1
+        if m == 0: y, m = y - 1, 12
+    # keep daily closes for the recent window, only the last close of each month before it
+    cut = int((now - dt.timedelta(days=KEEP_DAILY)).strftime('%Y%m%d'))
+    for isin, pts in H.items():
+        last_of_month = {}
+        for k in sorted(pts):
+            if k < cut: last_of_month[k // 100] = k
+        keep = set(last_of_month.values())
+        json.dump({'p': [[k, pts[k]] for k in sorted(pts) if k >= cut or k in keep]}, open(f'out/h/{isin}.json', 'w'), separators=(',', ':'))
+    meta['done'] = sorted(x for x in done if len(x) == 7 or x >= (now - dt.timedelta(days=KEEP_DAILY + 10)).isoformat())
+    json.dump(meta, open('out/h/_meta.json', 'w'))
+    print('history:', len(H), 'shares,', fetched, 'past days fetched in', int(time.time() - t0), 's')
+
 def main():
     p, asOf = {}, {}
     eq, d = nse()
-    if eq: asOf['nse'] = d
+    if eq:
+        asOf['nse'] = d
+        try: history(eq, d)
+        except Exception as e: print('history failed:', e)
     else:
         eq, d = bse()
         if eq: asOf['bse'] = d
@@ -86,5 +165,6 @@ def main():
     os.makedirs('out', exist_ok=True)
     json.dump({'v': 1, 'made': dt.datetime.utcnow().strftime('%Y-%m-%dT%H:%MZ'), 'asOf': asOf, 'p': p}, open('out/in.json', 'w'), separators=(',', ':'))
     print('size', os.path.getsize('out/in.json'))
+    if CODES: json.dump(CODES, open('out/codes.json', 'w'), separators=(',', ':'))
 
 if __name__ == '__main__': main()
