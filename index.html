@@ -554,16 +554,12 @@ td.desc{cursor:pointer}
         <div id="ivConc"></div>
       </div>
     </div>
-    <div class="card" style="margin-bottom:14px">
-      <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><h2>Holdings</h2><p class="sub" id="ivHoldSub">Tap a slice of the chart to see what's in it, or see everything.</p></div>
-        <button class="btn" id="btnHoldAdd" style="font-size:13px">+ Add by hand</button></div>
-      <div id="ivHold"></div>
-    </div>
+    <div class="card" id="ivHoldCard" style="margin-bottom:14px"><div id="ivHold"></div></div>
     <div class="card" id="ivSrcCard">
-      <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><h2>Your statements</h2><p class="sub">Add these and your holdings fill in by themselves. Add the newest CAS and US statement each month to update values. Files are read on this device and never uploaded.</p></div>
-        <button class="btn" id="btnInvFiles" style="font-size:13px">📥 Add statements</button></div>
+      <h2>Your statements</h2><p class="sub">Your holdings fill in from these. Each month, add the newest CAS and US statement with <b>📥 Add</b> at the top. Files are read on this device and never uploaded.</p>
       <div id="ivPw"></div>
       <div id="ivSrc"></div>
+      <div class="hint" style="margin-top:10px">Something not in any statement, like a fund bought elsewhere? <button class="btn ghost" id="btnHoldAdd" style="font-size:13px;padding:3px 8px">+ Add it by hand</button></div>
     </div>
     <input type="file" id="ivFile" accept=".pdf,.xlsx,.xls" multiple class="hidden">
     <footer>🔒 Your holdings are saved in this browser only, and included in your backup file.</footer>
@@ -3325,7 +3321,7 @@ function renderInvPw(err){
     ${err ? `<div class="hint" style="color:var(--danger);margin-top:6px">${err}</div>` : '<div class="hint" style="margin-top:6px">Used only to open the file on this device. It isn’t saved.</div>'}</div>` : '';
   if($('ivPwForm')) $('ivPwForm').onsubmit = e => { e.preventDefault(); const pw = $('ivPwIn').value; if(pw){ invPw = pw; addInvFiles(invLocked, pw); } };
 }
-$('btnInvFiles').onclick = $('btnAddInv').onclick = () => $('ivFile').click();
+$('btnAddInv').onclick = () => $('ivFile').click();
 $('ivFile').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; addInvFiles(fs, invPw); };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-srcdel]'); if(!b) return;
@@ -3385,7 +3381,8 @@ function renderInvest(){
     }
     $('ivAlloc').innerHTML = `<div class="donutbox"><svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="${esc(AL.g.map(g => `${g.n} ${pctTxt(g.share)}`).join(', '))}">${arcs}
         <text x="90" y="86" text-anchor="middle" font-size="11" fill="var(--text-2)">Total</text><text x="90" y="104" text-anchor="middle" font-size="16" font-weight="700" fill="var(--text)">${esc(compactMoney(s.value))}</text></svg>
-      <div class="donutleg">${AL.g.map(g => `<div class="ivrow" data-ivlist="${S.ivAl}:${esc(g.k)}" role="button" tabindex="0" data-tip="${tip(g)}"><span class="sw" style="background:${AL.col(g.k)}"></span><div>${AL.em(g.k)} ${esc(g.n)}<div class="meta">${g.count} holding${g.count === 1 ? '' : 's'}${g.invested ? ` · ${g.knownValue >= g.invested ? '+' : '−'}${pctTxt(Math.abs(g.knownValue - g.invested) / g.invested)}` : ''}</div></div><div class="v">${money(g.value)}</div><div class="p">${pctTxt(g.share)}</div></div>`).join('')}</div></div>`;
+      <div class="donutleg">${AL.g.map(g => `<div class="ivrow" data-ivlist="${S.ivAl}:${esc(g.k)}" role="button" tabindex="0" data-tip="${tip(g)}"><span class="sw" style="background:${AL.col(g.k)}"></span><div>${AL.em(g.k)} ${esc(g.n)}<div class="meta">${g.count} holding${g.count === 1 ? '' : 's'}${g.invested ? ` · ${g.knownValue >= g.invested ? '+' : '−'}${pctTxt(Math.abs(g.knownValue - g.invested) / g.invested)}` : ''}</div></div><div class="v">${money(g.value)}</div><div class="p">${pctTxt(g.share)}</div></div>`).join('')}
+        <div style="text-align:right;margin-top:8px"><button class="btn ghost" data-ivlist="all" style="font-size:13px">See all holdings →</button></div></div></div>`;
 
     // concentration
     $('ivLimit').innerHTML = [0.05, 0.1, 0.15, 0.2, 0.25].map(v => `<option value="${v}" ${Math.abs(v - C.limit) < 1e-9 ? 'selected' : ''}>${v * 100}%</option>`).join('');
@@ -3399,10 +3396,10 @@ function renderInvest(){
 
   // the full list lives in a sheet (see openIvList); here just the ways in
   const nUnknown = H.filter(x => !x.costOk).length;
-  $('ivHold').innerHTML = hasH ? `<div class="row2" style="margin-top:0"><button class="btn primary" data-ivlist="all">See all ${H.length} holdings</button>${nUnknown ? `<button class="btn" data-ivlist="nocost"><span class="costq">${nUnknown} need a cost</span></button>` : ''}</div>` : `<div class="hero" style="padding:20px 10px 10px"><div style="font-size:34px">📈</div><h2 style="font-size:18px;margin:6px 0">See all your investments in one place</h2>
+  $('ivHoldCard').classList.toggle('hidden', hasH);
+  $('ivHold').innerHTML = hasH ? '' : `<div class="hero" style="padding:20px 10px 10px"><div style="font-size:34px">📈</div><h2 style="font-size:18px;margin:6px 0">See all your investments in one place</h2>
     <p class="hint" style="max-width:460px;margin:0 auto 14px;line-height:1.55">Add your CAS and broker reports below and every holding fills in by itself, with its value and what you paid. You'll see how your money is spread, your biggest positions, and your gain. You can also type holdings in by hand.</p>
     <div class="row2" style="justify-content:center"><button class="btn primary" id="btnInvFiles2">📥 Add statements</button><button class="btn" id="btnHoldAdd2">+ Add by hand</button></div></div>`;
-  $('btnHoldAdd').classList.toggle('hidden', !hasH);
   if($('btnHoldAdd2')) $('btnHoldAdd2').onclick = () => openHold(null);
   if($('btnInvFiles2')) $('btnInvFiles2').onclick = () => $('ivFile').click();
   renderSources();
