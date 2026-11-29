@@ -13,11 +13,11 @@ jobs:
       - name: Statement reading and categorising
         run: node --test tests/core.test.js
       - name: Investment maths
-        run: node --test tests/invest.test.js tests/invimport.test.js tests/growth.test.js
+        run: node --test tests/invest.test.js tests/invimport.test.js tests/growth.test.js tests/liquid.test.js
       - name: Bundled app matches the src/ modules
         run: |
           node -e "
           const fs=require('fs');const h=fs.readFileSync('index.html','utf8');
-          for(const f of ['src/core.js','src/invest.js','src/invimport.js','src/growth.js']){const c=fs.readFileSync(f,'utf8').trim();
+          for(const f of ['src/core.js','src/invest.js','src/invimport.js','src/growth.js','src/liquid.js']){const c=fs.readFileSync(f,'utf8').trim();
           if(!h.includes(c.slice(0,2000))||!h.includes(c.slice(-2000))){console.error('index.html is out of date with '+f);process.exit(1)}
           console.log('index.html includes the current '+f)}"
