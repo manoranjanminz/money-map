@@ -317,9 +317,9 @@ td.desc{cursor:pointer}
 .pinrow input::placeholder{letter-spacing:0}
 /* spending / investments switch */
 .viewrow{display:flex;align-items:center;gap:10px;margin:-8px 0 18px}
-.viewsw{display:flex;padding:4px;flex:0 1 360px;min-width:0}
+.viewsw{display:flex;padding:4px;flex:0 1 460px;min-width:0}
 #btnAddInv,#btnAdd{flex:none;padding:9px 14px;margin-left:auto}
-@media (max-width:420px){.viewrow .lbl2{display:none}}
+@media (max-width:420px){.viewrow .lbl2{display:none}.viewsw button{padding:8px 8px;font-size:13px}}
 .viewsw button{flex:1;padding:8px 12px;font-size:14px}
 /* investments */
 .ivstack{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--surface-2);gap:2px;margin:4px 0 12px}
@@ -390,6 +390,46 @@ td.desc{cursor:pointer}
 .kv span:nth-child(odd){color:var(--muted)}
 .kv span:nth-child(even){font-variant-numeric:tabular-nums}
 @media (max-width:560px){#invest .lbl{display:none}}
+/* liquid money parking */
+.liq-ctrl{display:grid;grid-template-columns:1.1fr 1fr;gap:14px;align-items:start}
+@media (max-width:740px){.liq-ctrl{grid-template-columns:1fr}}
+.liq-field{margin-bottom:12px}
+.liq-field:last-child{margin-bottom:0}
+.liq-lbl{display:block;font-size:12.5px;font-weight:600;color:var(--text-2);margin-bottom:6px}
+.liq-amt{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.liq-amt input{flex:1;min-width:140px;font-size:18px;font-weight:700;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text);font-variant-numeric:tabular-nums}
+.liq-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.liq-chips .chip{padding:4px 10px;font-size:12.5px}
+.liq-winner{border-color:color-mix(in srgb, var(--good) 45%, var(--border));background:color-mix(in srgb, var(--good) 5%, var(--surface));margin-bottom:14px}
+.liq-win-top{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.liq-win-yield{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums}
+.liq-win-yield .big{font-size:26px;font-weight:800;color:var(--good);letter-spacing:-.02em}
+.liq-row{display:grid;grid-template-columns:28px 1fr auto auto auto;gap:10px;align-items:center;padding:11px 6px;border-bottom:1px solid var(--border);font-size:14px}
+.liq-row:last-child{border-bottom:0}
+.liq-row .rk{width:24px;height:24px;border-radius:999px;background:var(--surface-2);color:var(--text-2);display:grid;place-items:center;font-size:12px;font-weight:700}
+.liq-row.top .rk{background:color-mix(in srgb, var(--good) 18%, var(--surface));color:var(--good)}
+.liq-row .nm{min-width:0}
+.liq-row .nm b{display:block;font-weight:600}
+.liq-row .nm .meta{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.liq-row .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.liq-row .num b{display:block;font-size:14.5px}
+.liq-row .num span{font-size:11.5px;color:var(--muted)}
+.liq-row .net b{color:var(--good)}
+.liq-row.caut .net b{color:var(--warn)}
+@media (max-width:680px){.liq-row{grid-template-columns:24px 1fr auto auto}.liq-row .gross{display:none}}
+.liq-badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);margin-right:4px;margin-top:3px}
+.liq-badge.live{border-color:color-mix(in srgb, var(--good) 40%, var(--border));color:var(--good)}
+.liq-badge.warn{border-color:color-mix(in srgb, var(--warn) 45%, var(--border));color:var(--warn)}
+.liq-tip{display:flex;gap:8px;align-items:flex-start;padding:8px 11px;border-radius:10px;background:var(--surface-2);font-size:13px;color:var(--text-2);margin-top:8px}
+.liq-ftbl{width:100%;border-collapse:collapse;font-size:13.5px}
+.liq-ftbl th{text-align:right;font-size:11.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;padding:6px 6px 8px;border-bottom:1px solid var(--border)}
+.liq-ftbl th:first-child{text-align:left}
+.liq-ftbl td{padding:9px 6px;border-bottom:1px solid var(--border);text-align:right;font-variant-numeric:tabular-nums}
+.liq-ftbl td:first-child{text-align:left;font-weight:500}
+.liq-ftbl tr:last-child td{border-bottom:0}
+.liq-cform{display:grid;grid-template-columns:1fr 110px 130px auto;gap:8px;align-items:center}
+@media (max-width:640px){.liq-cform{grid-template-columns:1fr 1fr}.liq-cform input:first-child{grid-column:1/-1}.liq-cform button{grid-column:1/-1}}
+.liq-cform input,.liq-cform select{border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:8px 10px;font-size:14px}
 </style>
 </head>
 <body>
@@ -402,7 +442,7 @@ td.desc{cursor:pointer}
   </header>
   <div class="viewrow">
     <div class="seg viewsw" id="viewSw" role="tablist" aria-label="Section">
-      <button data-view="spend" role="tab">💸 Spending</button><button data-view="invest" role="tab">📈 Investments</button>
+      <button data-view="spend" role="tab">💸 Spending</button><button data-view="invest" role="tab">📈 Investments</button><button data-view="liquid" role="tab">💧 Liquid</button>
     </div>
     <button class="btn primary hidden" id="btnAdd">📥 Add<span class="lbl2"> statements</span></button>
     <button class="btn primary hidden" id="btnAddInv">📥 Add<span class="lbl2"> statements</span></button>
@@ -595,6 +635,96 @@ td.desc{cursor:pointer}
     </div>
     <input type="file" id="ivFile" accept=".pdf,.xlsx,.xls" multiple class="hidden">
     <footer>🔒 Your holdings are saved in this browser only, and included in your backup file.</footer>
+  </section>
+
+  <!-- Liquid money parking -->
+  <section id="liquid" class="hidden">
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap">
+        <div style="flex:1;min-width:200px">
+          <h2>Where should you park idle cash?</h2>
+          <p class="sub" style="margin-bottom:12px">Compares high-yield savings slabs, auto-sweep FDs, RBI T-Bills, Liquid, Overnight &amp; Arbitrage funds by <b>post-tax net return</b>.</p>
+        </div>
+        <button class="btn" id="btnLiqRefresh" style="font-size:13px">🔄 Refresh AMFI funds</button>
+      </div>
+      <div class="liq-ctrl">
+        <div>
+          <div class="liq-field">
+            <label class="liq-lbl" for="liqAmt">Amount to park (₹)</label>
+            <div class="liq-amt">
+              <input id="liqAmt" type="number" min="1000" step="5000" value="200000">
+            </div>
+            <div class="liq-chips" id="liqAmtChips"></div>
+          </div>
+          <div class="liq-field">
+            <span class="liq-lbl">How soon might you need it?</span>
+            <div class="prow" id="liqHorizon"></div>
+          </div>
+        </div>
+        <div>
+          <div class="liq-field">
+            <span class="liq-lbl">Your tax bracket &amp; regime</span>
+            <div class="prow" id="liqSlab"></div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px">
+              <div class="seg" id="liqRegime"><button data-reg="new">New regime</button><button data-reg="old">Old (80TTA)</button></div>
+              <label class="hint" style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" id="liqSenior"> Senior (60+)</label>
+              <label class="hint" style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" id="liqLtcgFree" checked> ₹1.25L LTCG free</label>
+            </div>
+          </div>
+          <div class="liq-field">
+            <span class="liq-lbl">Instrument comfort</span>
+            <div class="seg" id="liqRisk">
+              <button data-rk="bank">Banks &amp; T-Bills</button>
+              <button data-rk="debt">+ Debt MFs</button>
+              <button data-rk="arbitrage">+ Arbitrage</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="liqBest"></div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap">
+        <h2 style="flex:1">Ranked by post-tax return</h2>
+        <span class="hint" id="liqFeedStatus"></span>
+      </div>
+      <p class="sub" id="liqRankSub"></p>
+      <div id="liqList"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px" id="liqFundsCard">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+        <div style="flex:1;min-width:180px"><h2 style="margin:0">Top Direct-Growth Mutual Funds</h2></div>
+        <div class="seg" id="liqFundCat">
+          <button data-fc="liquid">Liquid</button>
+          <button data-fc="overnight">Overnight</button>
+          <button data-fc="ultrashort">Ultra-Short</button>
+          <button data-fc="moneymarket">Money Mkt</button>
+          <button data-fc="arbitrage">Arbitrage</button>
+        </div>
+      </div>
+      <p class="sub" id="liqFundsSub"></p>
+      <div style="overflow-x:auto"><table class="liq-ftbl"><tbody id="liqFundsTbl"></tbody></table></div>
+    </div>
+
+    <div class="card" id="liqCustomCard">
+      <h2>Your own bank / FD rates</h2>
+      <p class="sub">Bank savings &amp; FD rates change often. Add your own bank's exact rate or Auto-Sweep FD here so it ranks right alongside the defaults.</p>
+      <form class="liq-cform" id="liqCustomForm">
+        <input id="lcName" placeholder="e.g. HDFC Auto-Sweep or Kotak 811" maxlength="50" required>
+        <input id="lcRate" type="number" step="0.05" min="0.5" max="15" placeholder="Rate %" required>
+        <select id="lcKind" aria-label="Account type">
+          <option value="savings:instant">Savings (instant)</option>
+          <option value="fd:instant">Auto-Sweep FD</option>
+          <option value="fd:days">Short FD (T+1)</option>
+        </select>
+        <button class="btn primary">+ Add rate</button>
+      </form>
+      <div id="liqCustomList" style="margin-top:10px"></div>
+    </div>
+    <footer>🔒 Your preferences and custom bank rates stay on this device only.</footer>
   </section>
 </div>
 <div class="overlay hidden" id="settings" role="dialog" aria-modal="true" aria-labelledby="setTitle">
@@ -2094,6 +2224,322 @@ const GRO = (() => {
 if(typeof module !== 'undefined') module.exports = GRO;
 </script>
 <script>
+/* ===== Money Map: smart liquid money parking engine (pure functions, no DOM) =====
+   Ranks Indian liquid parking instruments (high-yield savings accounts with progressive slabs,
+   auto-sweep FDs, short FDs, RBI T-Bills, Overnight/Liquid/Ultra-Short/Money-Market/Arbitrage
+   mutual funds) by effective post-tax annualised yield and liquidity fit. */
+const LIQ = (() => {
+  const HORIZONS = [
+    {id: 'instant', label: 'Instant (UPI / today)', days: 30, desc: 'Emergency cash you may withdraw any minute'},
+    {id: 'days', label: '1–2 days (T+1)', days: 45, desc: 'Short buffer where a 1-day transfer is fine'},
+    {id: 'short', label: '1–3 months', days: 60, desc: 'Upcoming tax, travel or near-term bill'},
+    {id: 'medium', label: '3–12 months', days: 180, desc: 'House down-payment buffer or idle cash'},
+    {id: 'yearplus', label: '12+ months', days: 365, desc: 'Longer-term opportunity fund or reserve'},
+  ];
+  const HORIZON_MAP = Object.fromEntries(HORIZONS.map(h => [h.id, h]));
+
+  const DICGC_LIMIT = 500000;
+  const INSTANT_REDEEM_CAP = 50000;
+
+  // Indicative Indian rates (verified baseline; editable in app and live-updated for MFs via AMFI feed).
+  // Bank savings slabs are progressive: [[upperLimitINR, ratePct], ...].
+  const DEFAULT_INSTRUMENTS = [
+    {
+      id: 'idfc-savings', name: 'IDFC First Bank Savings', kind: 'savings', risk: 'bank',
+      liquidity: 'instant', minDays: 0, verified: '2026-11',
+      slabs: [[500000, 3.0], [1000000, 7.25], [Infinity, 7.0]],
+      note: 'Monthly interest credit; 7.25% applies only to the slice between ₹5L and ₹10L.',
+    },
+    {
+      id: 'au-savings', name: 'AU Small Finance Bank Savings', kind: 'savings', risk: 'bank',
+      liquidity: 'instant', minDays: 0, verified: '2026-11',
+      slabs: [[100000, 3.0], [500000, 5.0], [1000000, 7.0], [Infinity, 7.25]],
+      note: 'Monthly interest credit; Small Finance Bank (stay ≤ ₹5L per bank for DICGC cover).',
+    },
+    {
+      id: 'equitas-savings', name: 'Equitas / Ujjivan SFB Savings', kind: 'savings', risk: 'bank',
+      liquidity: 'instant', minDays: 0, verified: '2026-11',
+      slabs: [[100000, 3.5], [500000, 7.0], [Infinity, 7.5]],
+      note: 'High slab rate starting above ₹1L; stay ≤ ₹5L per bank for DICGC insurance.',
+    },
+    {
+      id: 'indusind-savings', name: 'IndusInd Bank Savings', kind: 'savings', risk: 'bank',
+      liquidity: 'instant', minDays: 0, verified: '2026-11',
+      slabs: [[100000, 3.5], [1000000, 5.0], [Infinity, 6.75]],
+      note: 'Full-service private bank with tiered rates.',
+    },
+    {
+      id: 'bigbank-savings', name: 'HDFC / ICICI / SBI Regular Savings', kind: 'savings', risk: 'bank',
+      liquidity: 'instant', minDays: 0, verified: '2026-11',
+      slabs: [[Infinity, 2.75]],
+      note: 'Standard large-bank savings rate; consider enabling Auto-Sweep FD on idle cash.',
+    },
+    {
+      id: 'autosweep-fd', name: 'Auto-Sweep / Sweep-in FD (Private/PSU)', kind: 'fd', risk: 'bank',
+      liquidity: 'instant', minDays: 7, threshold: 25000, rate: 6.75, verified: '2026-11',
+      note: 'Surplus above ~₹25k auto-sweeps into FD units; breaks automatically on UPI/debit.',
+    },
+    {
+      id: 'sfb-short-fd', name: 'Small Finance Bank Short FD (91–180d)', kind: 'fd', risk: 'bank',
+      liquidity: 'days', minDays: 91, earlyPenalty: 1.0, rate: 7.50, verified: '2026-11',
+      note: 'Fixed rate; breaking before maturity usually cuts interest by ~1%.',
+    },
+    {
+      id: 'tbill-91', name: 'RBI 91-Day Treasury Bill (Sovereign)', kind: 'tbill', risk: 'bank',
+      liquidity: 'short', minDays: 91, rate: 6.50, verified: '2026-11',
+      note: 'Zero default risk (Govt of India) via RBI Retail Direct or broker; hold 91 days.',
+    },
+    {
+      id: 'tbill-364', name: 'RBI 364-Day Treasury Bill (Sovereign)', kind: 'tbill', risk: 'bank',
+      liquidity: 'yearplus', minDays: 364, rate: 6.60, verified: '2026-11',
+      note: 'Sovereign guarantee locked for 1 year; taxed at slab rate on maturity.',
+    },
+  ];
+
+  // Fallback MF category benchmarks when live AMFI liquid.json hasn't synced yet.
+  const BASELINE_FUNDS = [
+    {cat: 'overnight', name: 'Overnight Fund (Direct Growth benchmark)', r1m: 6.35, r3m: 6.40, r6m: 6.45, r1y: 6.55, indicative: true},
+    {cat: 'liquid', name: 'Liquid Fund (Direct Growth benchmark)', r1m: 6.80, r3m: 6.90, r6m: 6.95, r1y: 7.10, indicative: true},
+    {cat: 'ultrashort', name: 'Ultra Short Duration Fund (Direct Growth benchmark)', r1m: 7.05, r3m: 7.15, r6m: 7.25, r1y: 7.40, indicative: true},
+    {cat: 'moneymarket', name: 'Money Market Fund (Direct Growth benchmark)', r1m: 7.15, r3m: 7.25, r6m: 7.35, r1y: 7.50, indicative: true},
+    {cat: 'arbitrage', name: 'Arbitrage Fund (Direct Growth benchmark)', r1m: 7.10, r3m: 7.35, r6m: 7.45, r1y: 7.60, indicative: true},
+  ];
+
+  const MF_PROFILES = {
+    overnight: {
+      id: 'mf-overnight', title: 'Overnight Mutual Fund (Direct)', kind: 'mf_debt', risk: 'debt',
+      liquidity: 'days', minDays: 1, exitLoadDays: 0, exitLoadPct: 0,
+      note: 'Invests in 1-day repo/TREPS; near-zero rate or credit risk, T+1 redemption.',
+    },
+    liquid: {
+      id: 'mf-liquid', title: 'Liquid Mutual Fund (Direct)', kind: 'mf_debt', risk: 'debt',
+      liquidity: 'instant_cap', minDays: 7, exitLoadDays: 6, exitLoadPct: 0.007,
+      note: 'Instant redemption up to ₹50,000/day per AMC; T+1 for larger amounts; tiny exit load days 1–6.',
+    },
+    ultrashort: {
+      id: 'mf-ultrashort', title: 'Ultra-Short Duration Fund (Direct)', kind: 'mf_debt', risk: 'debt',
+      liquidity: 'short', minDays: 30, exitLoadDays: 0, exitLoadPct: 0,
+      note: '3–6 month Macaulay duration; higher yield than liquid funds, T+1 redemption.',
+    },
+    moneymarket: {
+      id: 'mf-moneymarket', title: 'Money Market Fund (Direct)', kind: 'mf_debt', risk: 'debt',
+      liquidity: 'short', minDays: 60, exitLoadDays: 0, exitLoadPct: 0,
+      note: 'T-bills, CPs & CDs up to 1 year; suited for 2–12 month parking, T+1 redemption.',
+    },
+    arbitrage: {
+      id: 'mf-arbitrage', title: 'Arbitrage Mutual Fund (Direct)', kind: 'mf_equity', risk: 'arbitrage',
+      liquidity: 'medium', minDays: 30, exitLoadDays: 30, exitLoadPct: 0.25,
+      note: 'Equity taxation (20% STCG <1y, 12.5% LTCG >1y); typical 0.25% exit load before 30 days.',
+    },
+  };
+
+  /** Compute effective blended annual interest rate (%) across progressive savings slabs. */
+  function blendedSavingsRate(slabs, amount){
+    if(!(amount > 0) || !Array.isArray(slabs) || !slabs.length) return 0;
+    const sorted = slabs.slice().sort((a, b) => a[0] - b[0]);
+    let prev = 0, interest = 0;
+    for(const [cap, rate] of sorted){
+      const hi = cap == null || !isFinite(cap) ? Infinity : cap;
+      if(amount <= prev) break;
+      const slice = Math.min(amount, hi) - prev;
+      if(slice > 0) interest += slice * (rate / 100);
+      prev = hi;
+    }
+    return +(interest / amount * 100).toFixed(3);
+  }
+
+  /** Pick the best representative rate for an MF category from live (or fallback) funds. */
+  function pickCategoryFunds(liveFunds, cat, horizonId){
+    const src = (liveFunds && liveFunds.length ? liveFunds : BASELINE_FUNDS).filter(f => f.cat === cat);
+    if(!src.length) return {rate: 0, top: [], live: false};
+    const key = horizonId === 'yearplus' ? 'r1y' : horizonId === 'medium' ? 'r6m' : 'r3m';
+    const score = f => {
+      for(const k of [key, 'r3m', 'r6m', 'r1y', 'r1m']) if(typeof f[k] === 'number' && isFinite(f[k])) return f[k];
+      return 0;
+    };
+    const sorted = src.slice().sort((a, b) => score(b) - score(a));
+    // Use median of top 5 (or top 1 if fewer) so one outlier fund doesn't skew category comparison
+    const top5 = sorted.slice(0, Math.min(5, sorted.length));
+    const vals = top5.map(score).sort((a, b) => a - b);
+    const rate = vals.length ? vals[Math.floor(vals.length / 2)] : 0;
+    return {rate: +rate.toFixed(2), top: sorted.slice(0, 8), live: sorted.some(f => !f.indicative)};
+  }
+
+  function effectiveTaxRate(slab, includeCess){
+    const s = Math.max(0, Number(slab) || 0);
+    return includeCess && s > 0 ? s * 1.04 : s;
+  }
+
+  function liquidityFit(inst, horizonId, amount){
+    const h = HORIZON_MAP[horizonId] || HORIZONS[2];
+    if(horizonId === 'instant'){
+      if(inst.liquidity === 'instant') return {ok: true, fit: 'best', tag: 'Instant UPI / debit'};
+      if(inst.liquidity === 'instant_cap'){
+        return amount <= INSTANT_REDEEM_CAP
+          ? {ok: true, fit: 'best', tag: 'Instant up to ₹50k/day'}
+          : {ok: true, fit: 'good', tag: '₹50k/AMC instant · rest T+1'};
+      }
+      return {ok: false, fit: 'exclude', tag: `Needs ${inst.minDays >= 30 ? Math.round(inst.minDays / 30) + 'm+' : 'T+1'}`};
+    }
+    if(horizonId === 'days'){
+      if(inst.liquidity === 'instant' || inst.liquidity === 'instant_cap' || inst.liquidity === 'days'){
+        if(inst.kind === 'fd' && inst.earlyPenalty) return {ok: true, fit: 'caution', tag: `${inst.earlyPenalty}% early-break penalty`};
+        return {ok: true, fit: 'best', tag: inst.liquidity === 'instant' ? 'Instant' : 'T+1'};
+      }
+      return {ok: false, fit: 'exclude', tag: `Best for ${inst.minDays}+ days`};
+    }
+    // For short (60d), medium (180d), yearplus (365d)
+    if(inst.kind === 'tbill' && h.days < inst.minDays) return {ok: false, fit: 'exclude', tag: `Locked ${inst.minDays} days`};
+    if(inst.kind === 'fd' && inst.earlyPenalty && h.days < inst.minDays) return {ok: true, fit: 'caution', tag: `${inst.earlyPenalty}% early-break penalty`};
+    if(inst.kind === 'mf_equity' && h.days < 90) return {ok: true, fit: 'caution', tag: 'Short-term NAV wiggle / 30d exit load'};
+    return {ok: true, fit: 'best', tag: inst.liquidity === 'instant' ? 'Instant' : inst.liquidity === 'instant_cap' ? '₹50k instant / T+1' : inst.minDays >= 91 ? `${inst.minDays}d term` : 'T+1'};
+  }
+
+  /** Evaluate and rank all liquid parking options for given user preferences. */
+  function evaluate(opts = {}){
+    const amount = Math.max(1000, Number(opts.amount) || 200000);
+    const horizon = HORIZON_MAP[opts.horizon] ? opts.horizon : 'short';
+    const hDays = HORIZON_MAP[horizon].days;
+    const taxSlab = Number(opts.taxSlab != null ? opts.taxSlab : 0.30);
+    const regime = opts.regime === 'old' ? 'old' : 'new';
+    const senior = !!opts.senior;
+    const includeCess = opts.cess !== false;
+    const ltcgExempt = opts.ltcgExempt !== false; // assume ₹1.25L equity LTCG exemption available unless unchecked
+    const riskMax = ['bank', 'debt', 'arbitrage'].includes(opts.riskMax) ? opts.riskMax : 'arbitrage';
+    const riskLevel = {bank: 1, debt: 2, arbitrage: 3};
+    const effSlab = effectiveTaxRate(taxSlab, includeCess);
+
+    const custom = Array.isArray(opts.custom) ? opts.custom : [];
+    const baseList = DEFAULT_INSTRUMENTS.concat(custom).map(inst => ({...inst}));
+
+    // Build MF category candidates from live AMFI feed (or baseline fallback)
+    const mfGroups = {};
+    for(const cat of Object.keys(MF_PROFILES)){
+      const prof = MF_PROFILES[cat];
+      const picked = pickCategoryFunds(opts.liveFunds, cat, horizon);
+      mfGroups[cat] = picked;
+      baseList.push({
+        ...prof,
+        cat,
+        name: prof.title,
+        rate: picked.rate,
+        live: picked.live,
+        topFunds: picked.top,
+        verified: opts.liveAsOf || 'baseline',
+      });
+    }
+
+    const rows = [];
+    for(const inst of baseList){
+      if((riskLevel[inst.risk] || 3) > riskLevel[riskMax]) continue;
+      const fit = liquidityFit(inst, horizon, amount);
+      if(!fit.ok) continue;
+
+      let grossRate = inst.kind === 'savings'
+        ? blendedSavingsRate(inst.slabs, amount)
+        : Number(inst.rate || 0);
+
+      // Account for Auto-Sweep threshold (idle portion below threshold earns ~2.75%)
+      if(inst.threshold && amount > inst.threshold){
+        const swept = amount - inst.threshold;
+        grossRate = +(((inst.threshold * 2.75) + (swept * grossRate)) / amount).toFixed(3);
+      } else if(inst.threshold && amount <= inst.threshold){
+        grossRate = 2.75;
+      }
+
+      // Early break / exit load adjustment over the chosen horizon
+      let penaltyPct = 0;
+      if(inst.earlyPenalty && hDays < inst.minDays) penaltyPct = inst.earlyPenalty;
+      const effectiveGross = Math.max(0, grossRate - penaltyPct);
+      const grossYear = amount * (effectiveGross / 100);
+      const exitLoadOneTime = (inst.exitLoadDays && hDays <= inst.exitLoadDays) ? amount * ((inst.exitLoadPct || 0) / 100) : 0;
+      const grossHorizon = Math.max(0, grossYear * (hDays / 365) - exitLoadOneTime);
+
+      // Tax calculation
+      let taxYear = 0, taxNote = '';
+      if(inst.kind === 'savings'){
+        const exempt = regime === 'old' ? (senior ? 50000 : 10000) : 0;
+        taxYear = Math.max(0, grossYear - exempt) * effSlab;
+        taxNote = exempt ? `Slab rate after ₹${exempt.toLocaleString('en-IN')} ${senior ? '80TTB' : '80TTA'} exemption` : 'Taxed at slab rate (New regime: no 80TTA)';
+      } else if(inst.kind === 'fd'){
+        const exempt = (regime === 'old' && senior) ? 50000 : 0;
+        taxYear = Math.max(0, grossYear - exempt) * effSlab;
+        taxNote = exempt ? 'Slab rate after ₹50k 80TTB senior exemption' : 'Taxed at slab rate (no 80TTA on FDs)';
+      } else if(inst.kind === 'tbill' || inst.kind === 'mf_debt'){
+        taxYear = grossYear * effSlab;
+        taxNote = inst.kind === 'mf_debt' ? 'Taxed at slab rate on redemption (tax deferred while held)' : 'Taxed at slab rate';
+      } else if(inst.kind === 'mf_equity'){
+        const eqRate = hDays >= 365
+          ? (ltcgExempt ? 0 : effectiveTaxRate(0.125, includeCess))
+          : effectiveTaxRate(0.20, includeCess);
+        taxYear = grossYear * eqRate;
+        taxNote = hDays >= 365
+          ? (ltcgExempt ? '12.5% LTCG (0% within ₹1.25L annual equity exemption)' : '12.5% LTCG (+ cess)')
+          : '20% equity STCG (+ cess) — beats 30% slab';
+      }
+
+      const netYear = Math.max(0, grossYear - taxYear);
+      const netHorizon = Math.max(0, grossHorizon - taxYear * (hDays / 365));
+      const netRate = +((netHorizon / amount) * (365 / hDays) * 100).toFixed(2);
+      const dicgcWarn = (inst.kind === 'savings' || inst.kind === 'fd') && amount > DICGC_LIMIT;
+
+      rows.push({
+        id: inst.id,
+        name: inst.name,
+        kind: inst.kind,
+        cat: inst.cat || null,
+        risk: inst.risk,
+        grossRate: +effectiveGross.toFixed(2),
+        netRate,
+        grossHorizon: Math.round(grossHorizon),
+        netHorizon: Math.round(netHorizon),
+        netYear: Math.round(netYear),
+        taxYear: Math.round(taxYear),
+        taxNote,
+        fit: fit.fit,
+        liquidityTag: fit.tag,
+        dicgcWarn,
+        live: !!inst.live,
+        verified: inst.verified,
+        note: inst.note || '',
+        topFunds: inst.topFunds || [],
+      });
+    }
+
+    // Sort: best-fit highest post-tax yield first, caution entries slightly penalized vs clean fits
+    const fitRank = {best: 0, good: 1, caution: 2};
+    rows.sort((a, b) => (fitRank[a.fit] - fitRank[b.fit]) || (b.netRate - a.netRate) || (b.grossRate - a.grossRate));
+
+    const best = rows[0] || null;
+    const tips = [];
+    if(best){
+      if(best.dicgcWarn) tips.push(`Split across banks (max ₹5,00,000 each) if parking in bank deposits so every rupee stays DICGC-insured.`);
+      if(horizon === 'instant' && amount > INSTANT_REDEEM_CAP && rows.some(r => r.cat === 'liquid')){
+        tips.push(`Liquid funds cap instant redemption at ₹50,000/day per AMC — keep ₹50k–₹1L in instant Savings/Auto-Sweep and park the rest in a Liquid Fund.`);
+      }
+      if(best.kind === 'mf_equity' && taxSlab >= 0.20){
+        tips.push(`At your ${Math.round(taxSlab * 100)}% tax bracket, equity taxation (20% STCG / 12.5% LTCG) lets Arbitrage beat higher-yielding FDs and Liquid Funds post-tax.`);
+      }
+      const bigBank = rows.find(r => r.id === 'bigbank-savings');
+      if(bigBank && best.id !== bigBank.id){
+        const extra = best.netHorizon - bigBank.netHorizon;
+        if(extra > 100) tips.push(`Moving ${formatInr(amount)} out of a ~2.75% regular savings account earns about ${formatInr(extra)} extra after tax over this horizon.`);
+      }
+    }
+
+    return {
+      amount, horizon, taxSlab, effSlab: +effSlab.toFixed(4),
+      ranked: rows, best, tips, mfGroups,
+    };
+  }
+
+  function formatInr(n){ return '₹' + Math.round(n).toLocaleString('en-IN'); }
+
+  return {HORIZONS, DEFAULT_INSTRUMENTS, BASELINE_FUNDS, MF_PROFILES, DICGC_LIMIT, INSTANT_REDEEM_CAP, blendedSavingsRate, pickCategoryFunds, effectiveTaxRate, evaluate};
+})();
+if(typeof module !== 'undefined') module.exports = LIQ;
+</script>
+<script>
 /* ===================== UI ===================== */
 const $ = id => document.getElementById(id);
 const LS_KEY = 'moneymap.v1';
@@ -2102,7 +2548,8 @@ const fmt2 = new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR', m
 const money = v => fmt.format(Math.round(v));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-let S = {txns: [], rules: {}, reviewed: {}, overrides: {}, budgets: {}, monthStart: 1, year: 'all', month: 'all', cat: null, q: '', limit: 60, inv: {holdings: [], limit: 0.15, history: [], src: {}, ovr: {}, live: {in: {}, us: {}, fx: null, at: {}}}, view: (() => { try{ return localStorage.getItem('mm.view') === 'invest' ? 'invest' : 'spend'; }catch(e){ return 'spend'; } })(), ivAl: 'cls', ivOpen: {}, ivGr: '1y'};
+const DEF_LIQ = () => ({amount: 200000, horizon: 'short', taxSlab: 0.30, regime: 'new', senior: false, ltcgExempt: true, riskMax: 'arbitrage', fundCat: 'liquid', custom: [], live: null});
+let S = {txns: [], rules: {}, reviewed: {}, overrides: {}, budgets: {}, monthStart: 1, year: 'all', month: 'all', cat: null, q: '', limit: 60, inv: {holdings: [], limit: 0.15, history: [], src: {}, ovr: {}, live: {in: {}, us: {}, fx: null, at: {}}}, liq: DEF_LIQ(), view: (() => { try{ const v = localStorage.getItem('mm.view'); return v === 'invest' || v === 'liquid' ? v : 'spend'; }catch(e){ return 'spend'; } })(), ivAl: 'cls', ivOpen: {}, ivGr: '1y'};
 
 /* ---------- storage: IndexedDB (large, durable), with localStorage as fallback ---------- */
 const IDB = (() => {
@@ -2122,7 +2569,7 @@ function keepFields(f, t){ for(const k of KEEP) if(t[k] != null) f[k] = t[k]; re
 function snapshot(){
   return {v: 2, savedAt: new Date().toISOString(),
     txns: S.txns.map(t => { const o = {id: t.id, date: t.date, desc: t.desc, amount: t.amount}; for(const k of KEEP) if(t[k] != null) o[k] = t[k]; return o; }),
-    rules: S.rules, reviewed: S.reviewed, overrides: S.overrides, holder: S.holder || null, customCats: S.customCats || [], lastBackup: S.lastBackup || null, monthStart: S.monthStart || 1, salMode: S.salMode || 'earned', budgets: S.budgets || {}, settled: S.settled || {}, goals: S.goals || [], assets: S.assets || [], inv: S.inv};
+    rules: S.rules, reviewed: S.reviewed, overrides: S.overrides, holder: S.holder || null, customCats: S.customCats || [], lastBackup: S.lastBackup || null, monthStart: S.monthStart || 1, salMode: S.salMode || 'earned', budgets: S.budgets || {}, settled: S.settled || {}, goals: S.goals || [], assets: S.assets || [], inv: S.inv, liq: S.liq};
 }
 let saveT = null, storageMode = 'idb';
 function save(){
@@ -2147,11 +2594,17 @@ async function load(){
   applyData(d);
   try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
 }
+function liqData(x){
+  const d = Object.assign(DEF_LIQ(), x && typeof x === 'object' ? x : {});
+  d.custom = Array.isArray(d.custom) ? d.custom : [];
+  return d;
+}
 function applyData(d){
   try{
+    if(d && d.liq) S.liq = liqData(d.liq);
     if(d && Array.isArray(d.txns)){
       S.rules = d.rules || {}; S.reviewed = d.reviewed || {}; S.overrides = d.overrides || {}; S.holder = d.holder || null;
-      S.customCats = Array.isArray(d.customCats) ? d.customCats : []; S.lastBackup = d.lastBackup || null; S.monthStart = +d.monthStart || 1; S.salMode = d.salMode === 'spend' ? 'spend' : 'earned'; S.budgets = d.budgets || {}; S.settled = d.settled || {}; S.goals = d.goals || []; S.assets = d.assets || []; S.inv = invData(d.inv); if(Object.keys(S.inv.src).length){ try{ invRebuild(); }catch(e){} }   /* re-work costs with the current app version, so fixes reach holdings added earlier */ applyCustomCats();
+      S.customCats = Array.isArray(d.customCats) ? d.customCats : []; S.lastBackup = d.lastBackup || null; S.monthStart = +d.monthStart || 1; S.salMode = d.salMode === 'spend' ? 'spend' : 'earned'; S.budgets = d.budgets || {}; S.settled = d.settled || {}; S.goals = d.goals || []; S.assets = d.assets || []; S.inv = invData(d.inv); S.liq = liqData(d.liq); if(Object.keys(S.inv.src).length){ try{ invRebuild(); }catch(e){} }   /* re-work costs with the current app version, so fixes reach holdings added earlier */ applyCustomCats();
       (d.txns || []).forEach(t => { if(t.override && t.date && typeof t.amount === 'number') S.overrides[`${t.date}|${t.amount.toFixed(2)}`] = t.override; });
       const RENAMED = {'Health & Fitness': 'Medical', 'Investment Returns': 'Investment Withdrawals'};
       for(const k in S.rules) if(RENAMED[S.rules[k]]) S.rules[k] = RENAMED[S.rules[k]];
@@ -2469,14 +2922,16 @@ function totals(list){
 
 function render(){
   computeCash();
-  const has = S.txns.length > 0, iv = S.view === 'invest';
+  const has = S.txns.length > 0, iv = S.view === 'invest', lq = S.view === 'liquid';
   document.querySelectorAll('#viewSw [data-view]').forEach(b => { const on = b.dataset.view === S.view; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
   $('invest').classList.toggle('hidden', !iv);
-  $('empty').classList.toggle('hidden', has || iv);
-  $('dash').classList.toggle('hidden', !has || iv);
-  $('btnAdd').classList.toggle('hidden', !has || iv);
+  $('liquid').classList.toggle('hidden', !lq);
+  $('empty').classList.toggle('hidden', has || iv || lq);
+  $('dash').classList.toggle('hidden', !has || iv || lq);
+  $('btnAdd').classList.toggle('hidden', !has || iv || lq);
   $('btnAddInv').classList.toggle('hidden', !iv);
   if(iv) return renderInvest();
+  if(lq) return renderLiquid();
   if(!has) return;
   const months = allMonths();
   const years = [...new Set(months.map(m => m.slice(0, 4)))].sort().reverse();
@@ -3499,7 +3954,7 @@ function invRecord(){
   if(H.length && H[H.length - 1].date === day) H[H.length - 1] = e; else H.push(e);
   if(H.length > 400) H.splice(0, H.length - 400);
 }
-function setView(v){ S.view = v; try{ localStorage.setItem('mm.view', v); }catch(e){} render(); window.scrollTo(0, 0); if(v === 'invest') refreshPrices(); }
+function setView(v){ S.view = v; try{ localStorage.setItem('mm.view', v); }catch(e){} render(); window.scrollTo(0, 0); if(v === 'invest') refreshPrices(); if(v === 'liquid') refreshLiquid(); }
 $('viewSw').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if(b && b.dataset.view !== S.view) setView(b.dataset.view); });
 $('ivAllocSeg').addEventListener('click', e => { const b = e.target.closest('[data-al]'); if(b){ S.ivAl = b.dataset.al; renderInvest(); } });
 $('ivLimit').onchange = () => { S.inv.limit = +$('ivLimit').value; save(); renderInvest(); };
@@ -4554,7 +5009,162 @@ function pinForm(needOld, turnOff){
   };
 }
 
-lockGate().then(load).then(render).then(takeShared).then(() => refreshPrices());
+/* ---------- liquid money parking ---------- */
+const LIQUID_URL = PRICE_URL.replace(/in\.json$/, 'liquid.json');
+let liqLoading = false, liqErr = '';
+async function refreshLiquid(force){
+  const L = S.liq || (S.liq = DEF_LIQ());
+  const now = Date.now(), cached = L.live;
+  if(liqLoading) return;
+  if(!force && cached && cached.at && now - cached.at < 3 * 36e5 && Array.isArray(cached.funds) && cached.funds.length) return;
+  liqLoading = true; liqErr = ''; if(S.view === 'liquid') renderLiquid();
+  try{
+    const d = await getJSON(LIQUID_URL);
+    if(d && Array.isArray(d.funds)){
+      L.live = {at: now, asOf: d.asOf || '', funds: d.funds};
+      save();
+    }
+  }catch(e){
+    liqErr = 'Using indicative MF benchmarks until the next daily AMFI prices run.';
+  }
+  liqLoading = false;
+  if(S.view === 'liquid') renderLiquid();
+}
+
+const SLAB_OPTS = [[0, '0%'], [0.05, '5%'], [0.10, '10%'], [0.20, '20%'], [0.30, '30%']];
+const FCAT_LABELS = {liquid: 'Liquid', overnight: 'Overnight', ultrashort: 'Ultra-Short', moneymarket: 'Money Market', arbitrage: 'Arbitrage'};
+function renderLiquid(){
+  const L = S.liq = liqData(S.liq);
+  const live = L.live && Array.isArray(L.live.funds) ? L.live : null;
+  if(document.activeElement !== $('liqAmt')) $('liqAmt').value = L.amount || 200000;
+
+  const bal = latestBalance();
+  const presets = [[100000, '₹1L'], [300000, '₹3L'], [500000, '₹5L'], [1000000, '₹10L']];
+  $('liqAmtChips').innerHTML = presets.map(([v, lbl]) => `<button class="chip ${+L.amount === v ? 'on' : ''}" data-lamt="${v}">${lbl}</button>`).join('')
+    + (bal && bal.value >= 1000 ? `<button class="chip ${+L.amount === Math.round(bal.value) ? 'on' : ''}" data-lamt="${Math.round(bal.value)}">Bank bal (${money(bal.value)})</button>` : '');
+
+  $('liqHorizon').innerHTML = LIQ.HORIZONS.map(h => `<button class="chip ${L.horizon === h.id ? 'on' : ''}" data-lhor="${h.id}" title="${esc(h.desc)}">${esc(h.label)}</button>`).join('');
+  $('liqSlab').innerHTML = SLAB_OPTS.map(([v, lbl]) => `<button class="chip ${+L.taxSlab === v ? 'on' : ''}" data-lslab="${v}">${lbl}</button>`).join('');
+  $('liqRegime').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.reg === L.regime));
+  $('liqSenior').checked = !!L.senior;
+  $('liqLtcgFree').checked = L.ltcgExempt !== false;
+  $('liqRisk').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.rk === L.riskMax));
+
+  const res = LIQ.evaluate({
+    amount: L.amount,
+    horizon: L.horizon,
+    taxSlab: L.taxSlab,
+    regime: L.regime,
+    senior: L.senior,
+    ltcgExempt: L.ltcgExempt,
+    riskMax: L.riskMax,
+    custom: L.custom,
+    liveFunds: live ? live.funds : null,
+    liveAsOf: live ? live.asOf : null,
+  });
+
+  const hObj = LIQ.HORIZONS.find(h => h.id === res.horizon) || LIQ.HORIZONS[2];
+  $('liqFeedStatus').textContent = liqLoading ? 'Fetching AMFI funds…' : live ? `Live AMFI NAVs (${dShort(live.asOf)})` : (liqErr || 'Indicative MF benchmarks');
+  $('liqRankSub').textContent = `For ${money(res.amount)} over ${hObj.label.toLowerCase()} at ${Math.round(res.taxSlab * 100)}% slab (${(res.effSlab * 100).toFixed(1)}% incl. cess).`;
+
+  if(res.best){
+    const b = res.best;
+    $('liqBest').innerHTML = `<div class="card liq-winner">
+      <div class="liq-win-top">
+        <div style="flex:1;min-width:220px">
+          <div class="hint" style="font-weight:600;color:var(--good);text-transform:uppercase;letter-spacing:.04em;font-size:11.5px">Best fit right now</div>
+          <h2 style="font-size:18px;margin:2px 0 4px">${esc(b.name)}</h2>
+          <div class="hint">${esc(b.note)}</div>
+          <div style="margin-top:6px">
+            <span class="liq-badge ${b.live ? 'live' : ''}">${b.live ? '● Live AMFI' : 'Indicative'}</span>
+            <span class="liq-badge">${esc(b.liquidityTag)}</span>
+            <span class="liq-badge">${esc(b.taxNote)}</span>
+          </div>
+        </div>
+        <div class="liq-win-yield">
+          <div class="big">${b.netRate.toFixed(2)}% p.a.</div>
+          <div class="hint">post-tax (${b.grossRate.toFixed(2)}% pre-tax)</div>
+          <div style="font-weight:600;margin-top:4px">≈ +${money(b.netHorizon)} net in ${hObj.days}d</div>
+        </div>
+      </div>
+      ${res.tips.map(t => `<div class="liq-tip"><span>💡</span><span>${esc(t)}</span></div>`).join('')}
+    </div>`;
+  } else {
+    $('liqBest').innerHTML = '';
+  }
+
+  $('liqList').innerHTML = res.ranked.map((r, idx) => `<div class="liq-row ${idx === 0 ? 'top' : ''} ${r.fit === 'caution' ? 'caut' : ''}">
+    <div class="rk">${idx + 1}</div>
+    <div class="nm">
+      <b>${esc(r.name)}</b>
+      <div>
+        <span class="liq-badge ${r.live ? 'live' : ''}">${r.live ? 'Live AMFI' : r.verified === 'custom' ? 'Your rate' : 'Indicative'}</span>
+        <span class="liq-badge">${esc(r.liquidityTag)}</span>
+        ${r.dicgcWarn ? '<span class="liq-badge warn">Exceeds ₹5L DICGC cap</span>' : ''}
+      </div>
+      <span class="meta">${esc(r.taxNote)}${r.note ? ' · ' + esc(r.note) : ''}</span>
+    </div>
+    <div class="num gross"><b>${r.grossRate.toFixed(2)}%</b><span>pre-tax</span></div>
+    <div class="num net"><b>${r.netRate.toFixed(2)}%</b><span>post-tax</span></div>
+    <div class="num"><b>+${money(r.netHorizon)}</b><span>${hObj.days}d net</span></div>
+  </div>`).join('');
+
+  // Top mutual funds table for selected category
+  const fCat = LIQ.MF_PROFILES[L.fundCat] ? L.fundCat : 'liquid';
+  $('liqFundCat').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.fc === fCat));
+  const grp = res.mfGroups[fCat] || {top: [], live: false};
+  $('liqFundsSub').textContent = grp.live
+    ? `Direct-Growth ${FCAT_LABELS[fCat]} funds ranked by trailing return from AMFI NAVs (${dShort(live.asOf)}). Check expense ratio & exit load before investing.`
+    : `Category benchmark shown until the daily AMFI liquid.json feed is published on the prices branch.`;
+  const fPct = v => typeof v === 'number' ? v.toFixed(2) + '%' : '—';
+  $('liqFundsTbl').innerHTML = `<tr><th>Scheme (Direct Growth)</th><th>NAV</th><th>1M p.a.</th><th>3M p.a.</th><th>6M p.a.</th><th>1Y</th></tr>`
+    + (grp.top.length ? grp.top.map(f => `<tr>
+      <td>${esc(f.name)}${f.isin ? `<div class="hint" style="font-size:11.5px">${esc(f.isin)}</div>` : ''}</td>
+      <td>${f.nav ? '₹' + Number(f.nav).toFixed(2) : '—'}</td>
+      <td>${fPct(f.r1m)}</td>
+      <td><b>${fPct(f.r3m)}</b></td>
+      <td>${fPct(f.r6m)}</td>
+      <td>${fPct(f.r1y)}</td>
+    </tr>`).join('') : `<tr><td colspan="6" class="hint">No funds loaded yet.</td></tr>`);
+
+  // Custom bank rates
+  $('liqCustomList').innerHTML = L.custom.length
+    ? L.custom.map((c, i) => `<div class="rule"><div class="rn"><b>${esc(c.name)}</b><br><span class="hint">${Number(c.rate).toFixed(2)}% p.a. · ${c.kind === 'savings' ? 'Savings account' : c.liquidity === 'instant' ? 'Auto-Sweep FD' : 'Short FD'}</span></div><button class="btn ghost" data-delcus="${i}" style="font-size:13px">Remove</button></div>`).join('')
+    : '<div class="hint">No custom bank rates added yet.</div>';
+}
+
+$('btnLiqRefresh').onclick = () => refreshLiquid(true);
+$('liqAmt').oninput = () => { const v = +$('liqAmt').value; if(v > 0){ S.liq.amount = v; save(); renderLiquid(); } };
+$('liqAmtChips').addEventListener('click', e => { const b = e.target.closest('[data-lamt]'); if(!b) return; S.liq.amount = +b.dataset.lamt; save(); renderLiquid(); });
+$('liqHorizon').addEventListener('click', e => { const b = e.target.closest('[data-lhor]'); if(!b) return; S.liq.horizon = b.dataset.lhor; save(); renderLiquid(); });
+$('liqSlab').addEventListener('click', e => { const b = e.target.closest('[data-lslab]'); if(!b) return; S.liq.taxSlab = +b.dataset.lslab; save(); renderLiquid(); });
+$('liqRegime').addEventListener('click', e => { const b = e.target.closest('[data-reg]'); if(!b) return; S.liq.regime = b.dataset.reg; save(); renderLiquid(); });
+$('liqSenior').onchange = () => { S.liq.senior = $('liqSenior').checked; save(); renderLiquid(); };
+$('liqLtcgFree').onchange = () => { S.liq.ltcgExempt = $('liqLtcgFree').checked; save(); renderLiquid(); };
+$('liqRisk').addEventListener('click', e => { const b = e.target.closest('[data-rk]'); if(!b) return; S.liq.riskMax = b.dataset.rk; save(); renderLiquid(); });
+$('liqFundCat').addEventListener('click', e => { const b = e.target.closest('[data-fc]'); if(!b) return; S.liq.fundCat = b.dataset.fc; save(); renderLiquid(); });
+$('liqCustomForm').onsubmit = e => {
+  e.preventDefault();
+  const name = $('lcName').value.trim(), rate = +$('lcRate').value, [kind, liquidity] = $('lcKind').value.split(':');
+  if(!name || !(rate > 0)) return;
+  S.liq.custom = S.liq.custom || [];
+  S.liq.custom.push({
+    id: 'custom-' + Date.now(), name, kind, risk: 'bank', liquidity,
+    minDays: liquidity === 'instant' ? 0 : 1,
+    rate: kind === 'fd' ? rate : undefined,
+    slabs: kind === 'savings' ? [[Infinity, rate]] : undefined,
+    verified: 'custom',
+    note: 'Added by you.',
+  });
+  $('lcName').value = ''; $('lcRate').value = '';
+  save(); renderLiquid(); toast('Custom rate added');
+};
+$('liqCustomList').addEventListener('click', e => {
+  const b = e.target.closest('[data-delcus]'); if(!b) return;
+  S.liq.custom.splice(+b.dataset.delcus, 1); save(); renderLiquid();
+});
+
+lockGate().then(load).then(render).then(takeShared).then(() => { refreshPrices(); if(S.view === 'liquid') refreshLiquid(); });
 </script>
 </body>
 </html>

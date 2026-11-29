@@ -102,7 +102,26 @@ def bse():
         if out: return out, d.isoformat()
     return {}, None
 
-def amfi():
+LIQUID_CATS = (
+    ('overnight', re.compile(r'overnight\s+fund', re.I)),
+    ('liquid', re.compile(r'liquid\s+fund', re.I)),
+    ('ultrashort', re.compile(r'ultra\s+short\s+duration', re.I)),
+    ('moneymarket', re.compile(r'money\s+market', re.I)),
+    ('arbitrage', re.compile(r'arbitrage\s+fund', re.I)),
+)
+
+def _liquid_cat(line):
+    if ';' in line or 'open ended' not in line.lower(): return None
+    for k, rx in LIQUID_CATS:
+        if rx.search(line): return k
+    return None
+
+def _is_direct_growth(name):
+    s = name.lower()
+    if 'direct' not in s or 'growth' not in s: return False
+    return not any(bad in s for bad in ('idcw', 'dividend', 'bonus', 'segregated', 'daily', 'weekly', 'fortnightly', 'monthly'))
+
+def amfi(liquid_meta=None):
     for url in ('https://portal.amfiindia.com/spages/NAVAll.txt', 'https://www.amfiindia.com/spages/NAVAll.txt'):
         try: text = get(url).decode('utf-8', 'replace')
         except Exception as e: print('AMFI', url, e); continue
@@ -112,15 +131,25 @@ def amfi():
         if not head: print('AMFI', url, 'no header'); continue
         col = lambda name: next(i for i, h in enumerate(head) if name.lower() in h.lower())
         i_isin1, i_isin2, i_nav, i_date, i_name = col('Payout'), col('Reinvestment'), col('Net Asset Value'), col('Date'), col('Scheme Name')
-        out, latest = {}, None
+        out, latest, cur_cat = {}, None, None
 
         for line in lines:
+            if ';' not in line:
+                c = _liquid_cat(line)
+                if c is not None or 'open ended' in line.lower() or 'close ended' in line.lower() or 'interval' in line.lower():
+                    cur_cat = c
+                continue
             f = line.split(';')
             if len(f) < len(head) or not f[0].strip().isdigit(): continue
             try: nav = float(f[i_nav]); day = dt.datetime.strptime(f[i_date].strip(), '%d-%b-%Y').date().isoformat()
             except ValueError: continue
-            for isin in (f[i_isin1].strip(), f[i_isin2].strip()):
+            isin1, isin2 = f[i_isin1].strip(), f[i_isin2].strip()
+            for isin in (isin1, isin2):
                 if len(isin) == 12 and isin.startswith('IN'): out[isin] = [round(nav, 4), day]
+            if liquid_meta is not None and cur_cat and len(isin1) == 12 and isin1.startswith('INF') and nav > 0:
+                sname = f[i_name].strip()
+                if _is_direct_growth(sname):
+                    liquid_meta[isin1] = {'isin': isin1, 'name': sname, 'cat': cur_cat, 'nav': round(nav, 4), 'date': day}
             latest = max(latest or day, day)
         print('AMFI', url, len(out), 'ISINs, latest', latest)
         if out: return out, latest
@@ -231,15 +260,56 @@ def gold():
     if SYM.get('GOLDBEES'): out['etf'] = SYM['GOLDBEES']
     return out
 
+def _ann_return(pts, days):
+    """Annualised % return over `days` from ascending [[YYYYMMDD, nav], ...], or None."""
+    if len(pts) < 2: return None
+    d_end, p_end = pts[-1]
+    if not p_end or p_end <= 0: return None
+    t_end = dt.date(d_end // 10000, (d_end // 100) % 100, d_end % 100)
+    target = t_end - dt.timedelta(days=days)
+    best = None
+    for dk, pk in pts:
+        if pk <= 0: continue
+        tk = dt.date(dk // 10000, (dk // 100) % 100, dk % 100)
+        if tk <= target: best = (tk, pk)
+        else: break
+    if not best: return None
+    t_start, p_start = best
+    span = (t_end - t_start).days
+    if span < max(14, int(days * 0.75)) or (target - t_start).days > 14: return None
+    ret = ((p_end / p_start) ** (365.0 / span) - 1.0) * 100.0
+    return round(ret, 2) if -10.0 <= ret <= 30.0 else None
+
+def liquid_snapshot(liquid_meta, hist_dir='out/h'):
+    """Compute trailing annualised returns for Direct Growth liquid/overnight/ultra-short/money-market/arbitrage funds."""
+    funds = []
+    for isin, info in liquid_meta.items():
+        path = os.path.join(hist_dir, f'{isin}.json')
+        pts = []
+        if os.path.exists(path):
+            try: pts = json.load(open(path)).get('p') or []
+            except Exception: pts = []
+        if not pts:
+            k = int(info['date'].replace('-', ''))
+            pts = [[k, info['nav']]]
+        row = dict(info)
+        for label, days in (('r1m', 30), ('r3m', 90), ('r6m', 180), ('r1y', 365)):
+            r = _ann_return(pts, days)
+            if r is not None: row[label] = r
+        if any(k in row for k in ('r1m', 'r3m', 'r6m', 'r1y')):
+            funds.append(row)
+    funds.sort(key=lambda f: (f['cat'], -(f.get('r3m') if f.get('r3m') is not None else (f.get('r1y') if f.get('r1y') is not None else -999))))
+    return funds
+
 def main():
-    p, asOf = {}, {}
+    p, asOf, liquid_meta = {}, {}, {}
     eq, d = nse()
     if eq: asOf['nse'] = d
     else:
         eq, d = bse()
         if eq: asOf['bse'] = d
     p.update(eq)
-    mf, d = amfi()
+    mf, d = amfi(liquid_meta)
     if mf: asOf['amfi'] = d
     try: history(eq if asOf.get('nse') else {}, asOf.get('nse'), mf)
     except Exception as e:
@@ -252,6 +322,13 @@ def main():
     except Exception as e: G = None; print('gold failed:', e)
     json.dump({'v': 1, 'gold': G, 'made': dt.datetime.utcnow().strftime('%Y-%m-%dT%H:%MZ'), 'asOf': asOf, 'p': p}, open('out/in.json', 'w'), separators=(',', ':'))
     print('size', os.path.getsize('out/in.json'))
+    try:
+        lf = liquid_snapshot(liquid_meta)
+        if lf:
+            json.dump({'v': 1, 'asOf': asOf.get('amfi'), 'made': dt.datetime.utcnow().strftime('%Y-%m-%dT%H:%MZ'), 'funds': lf}, open('out/liquid.json', 'w'), separators=(',', ':'))
+            print('liquid funds', len(lf), 'size', os.path.getsize('out/liquid.json'))
+    except Exception as e:
+        import traceback; traceback.print_exc(); print('liquid failed:', e)
 
 
 if __name__ == '__main__': main()
