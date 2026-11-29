@@ -78,7 +78,7 @@ const GRO = (() => {
   }
 
   /* src: the imported sources (cas, us, usHist, gStocks, gMF, usTrades); holdings: today's holdings (after prices);
-     px: {in: {ISIN: series}, mf: {ISIN: series}}; dates: ascending, the last one is today.
+     px: {in: {ISIN: series}, mf: {ISIN: series}, gold: ₹ per gram series}; dates: ascending, the last one is today.
      Returns {points: [{date, value, invested}], estimated: [names counted from an estimated date]}.
      The last point is today's totals. */
   function series(src, holdings, px, dates){
@@ -116,7 +116,11 @@ const GRO = (() => {
       let k = null;
       if(h.src === 'cas' && h.cls !== 'mf' && h.isin) k = h.isin;
       else if(h.src === 'cas' && h.cls === 'mf'){ const n = I.matchFund(h.name, fundNames); k = n ? 'F:' + n : 'I:' + h.isin; fundIsin[k] = h.isin; }
-      if(!k){ extra.push({fixed: true, from: h.asOf && h.asOf < today ? h.asOf : today, value: h.value, cost: h.invested}); continue; }
+      if(!k){
+        // added by hand: from the day it was bought (or the date of its value). Gold follows the gold price.
+        const from = h.bought || (h.asOf && h.asOf < today ? h.asOf : today), gs = h.cls === 'gold' && px.gold && px.gold.length ? px.gold : null;
+        extra.push({fixed: true, from, value: h.value, cost: h.invested, gold: gs ? h.value / gs[gs.length - 1][1] : 0}); continue;
+      }
       const g = group[k] || (group[k] = {qty: 0, cost: 0, name: h.name}); g.qty += h.qty; g.cost += h.invested;
     }
     for(const k in group){
@@ -157,7 +161,7 @@ const GRO = (() => {
       const H = Object.assign({}, sS[i], sM[i]); let value = 0, invested = 0;
       const add = (k, q, c) => { const p = priceOf(k, d); invested += c; value += p != null ? q * p : c; };
       for(const k in H) add(k, H[k][0], H[k][1]);
-      for(const e of extra) if(e.from <= d){ if(e.fixed){ value += e.value; invested += e.cost; } else add(e.key, e.qty, e.cost); }
+      for(const e of extra) if(e.from <= d){ if(e.fixed){ value += e.gold ? e.gold * priceOn(px.gold, d) : e.value; invested += e.cost; } else add(e.key, e.qty, e.cost); }
       for(const k in sU[i]) invested += sU[i][k][1];
       if(usFirst && d >= usFirst) invested += usAdj;
       value += Math.max(0, usUsd(d)) * I.fxFor(d);
@@ -170,7 +174,7 @@ const GRO = (() => {
   // Earliest date anything was held (for the "All" range).
   function firstDate(src, holdings){
     const ds = [...((src.gStocks && src.gStocks.trades) || []), ...((src.gMF && src.gMF.trades) || []), ...((src.usTrades && src.usTrades.trades) || [])].map(t => t.date);
-    for(const h of holdings) if(h.src === 'manual' && h.asOf) ds.push(h.asOf);
+    for(const h of holdings) if(h.src === 'manual' && (h.bought || h.asOf)) ds.push(h.bought || h.asOf);
     return ds.length ? ds.reduce((a, b) => a < b ? a : b) : null;
   }
 

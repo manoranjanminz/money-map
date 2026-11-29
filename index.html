@@ -1399,6 +1399,9 @@ const INV = (() => {
       costOk: h.costOk !== false, note: h.note || '', key: h.key || '', folio: h.folio || '',
       ...(h.valueUsd != null ? {valueUsd: num(h.valueUsd), costUsd: num(h.costUsd), fx: num(h.fx), fxCost: num(h.fxCost)} : {}),
       ...(Array.isArray(h.lots) ? {lots: h.lots} : {}),
+      // added by hand: when it was bought, and for gold its purity in carats (24, 22, 18)
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(h.bought || '') ? {bought: h.bought} : {}),
+      ...([24, 22, 18].includes(+h.purity) ? {purity: +h.purity} : {}),
       ...(h.stmtValue != null ? {stmtValue: num(h.stmtValue), stmtAsOf: h.stmtAsOf || null, price: num(h.price), priced: h.priced || ''} : {}),
     };
   }
@@ -1983,7 +1986,7 @@ const GRO = (() => {
   }
 
   /* src: the imported sources (cas, us, usHist, gStocks, gMF, usTrades); holdings: today's holdings (after prices);
-     px: {in: {ISIN: series}, mf: {ISIN: series}}; dates: ascending, the last one is today.
+     px: {in: {ISIN: series}, mf: {ISIN: series}, gold: ₹ per gram series}; dates: ascending, the last one is today.
      Returns {points: [{date, value, invested}], estimated: [names counted from an estimated date]}.
      The last point is today's totals. */
   function series(src, holdings, px, dates){
@@ -2021,7 +2024,11 @@ const GRO = (() => {
       let k = null;
       if(h.src === 'cas' && h.cls !== 'mf' && h.isin) k = h.isin;
       else if(h.src === 'cas' && h.cls === 'mf'){ const n = I.matchFund(h.name, fundNames); k = n ? 'F:' + n : 'I:' + h.isin; fundIsin[k] = h.isin; }
-      if(!k){ extra.push({fixed: true, from: h.asOf && h.asOf < today ? h.asOf : today, value: h.value, cost: h.invested}); continue; }
+      if(!k){
+        // added by hand: from the day it was bought (or the date of its value). Gold follows the gold price.
+        const from = h.bought || (h.asOf && h.asOf < today ? h.asOf : today), gs = h.cls === 'gold' && px.gold && px.gold.length ? px.gold : null;
+        extra.push({fixed: true, from, value: h.value, cost: h.invested, gold: gs ? h.value / gs[gs.length - 1][1] : 0}); continue;
+      }
       const g = group[k] || (group[k] = {qty: 0, cost: 0, name: h.name}); g.qty += h.qty; g.cost += h.invested;
     }
     for(const k in group){
@@ -2062,7 +2069,7 @@ const GRO = (() => {
       const H = Object.assign({}, sS[i], sM[i]); let value = 0, invested = 0;
       const add = (k, q, c) => { const p = priceOf(k, d); invested += c; value += p != null ? q * p : c; };
       for(const k in H) add(k, H[k][0], H[k][1]);
-      for(const e of extra) if(e.from <= d){ if(e.fixed){ value += e.value; invested += e.cost; } else add(e.key, e.qty, e.cost); }
+      for(const e of extra) if(e.from <= d){ if(e.fixed){ value += e.gold ? e.gold * priceOn(px.gold, d) : e.value; invested += e.cost; } else add(e.key, e.qty, e.cost); }
       for(const k in sU[i]) invested += sU[i][k][1];
       if(usFirst && d >= usFirst) invested += usAdj;
       value += Math.max(0, usUsd(d)) * I.fxFor(d);
@@ -2075,7 +2082,7 @@ const GRO = (() => {
   // Earliest date anything was held (for the "All" range).
   function firstDate(src, holdings){
     const ds = [...((src.gStocks && src.gStocks.trades) || []), ...((src.gMF && src.gMF.trades) || []), ...((src.usTrades && src.usTrades.trades) || [])].map(t => t.date);
-    for(const h of holdings) if(h.src === 'manual' && h.asOf) ds.push(h.asOf);
+    for(const h of holdings) if(h.src === 'manual' && (h.bought || h.asOf)) ds.push(h.bought || h.asOf);
     return ds.length ? ds.reduce((a, b) => a < b ? a : b) : null;
   }
 
@@ -3461,8 +3468,23 @@ function invData(d){
 // imported holdings are always rebuilt from the saved statements, so adding a newer file or fixing a cost updates everything consistently
 function invRebuild(){
   const b = IMP.build(S.inv.src, S.inv.ovr);
-  S.inv.holdings = S.inv.holdings.filter(h => h.src === 'manual').concat(IMP.applyPrices(b.holdings, S.inv.live).map(INV.clean));
+  S.inv.holdings = S.inv.holdings.filter(h => h.src === 'manual').map(priceGold).concat(IMP.applyPrices(b.holdings, S.inv.live).map(INV.clean));
   invRecord();
+}
+/* Gold: IBJA's rate per gram for the purity (published each weekday by the prices job), moved live with the world gold
+   price (gold-api.com, $/troy ounce) and the rupee rate, using how far IBJA sat above the world price that day. */
+const PURITY = {24: '999', 22: '916', 18: '750'}, OZ = 31.1034768;
+function goldRate(carat){
+  const G = (S.inv.live || {}).gold, L = S.inv.live || {}; if(!G || !G.g || !G.g['999']) return null;
+  const k = PURITY[carat] || '999', ratio = G.g[k] ? G.g[k] / G.g['999'] : (+carat || 24) / 24;
+  const fx = L.fx && L.fx.rate, x = L.xau;
+  const live = x && x.p > 0 && fx && G.prem ? x.p * fx * G.prem / OZ : null;
+  return {rate: (live || G.g['999']) * ratio, live: !!live, ibja: G.g[k] || G.g['999'] * ratio, date: G.date};
+}
+function priceGold(h){
+  if(h.cls !== 'gold' || !(h.qty > 0) || !h.purity) return h;
+  const r = goldRate(h.purity); if(!r) return h;
+  return {...h, value: Math.round(h.qty * r.rate), price: +r.rate.toFixed(2), asOf: isoDay(new Date()), priced: r.live ? 'live' : 'IBJA'};
 }
 const IV_COLOR = {in_stock: 'var(--c1)', mf: 'var(--c2)', in_etf: 'var(--c3)', us_stock: 'var(--c4)', us_etf: 'var(--c5)', epf: 'var(--c6)', gold: 'var(--c7)', other: 'var(--c8)'};
 const AC_COLOR = {Groww: 'var(--c1)', INDstocks: 'var(--c2)', 'INDmoney US': 'var(--c3)', 'MF folios': 'var(--c4)', '5paisa': 'var(--c5)', Other: 'var(--c6)'};
@@ -3494,21 +3516,26 @@ const fhKey = () => { try{ return localStorage.getItem('mm.finnhub') || ''; }cat
 let pricing = false;
 async function getJSON(url){ const r = await fetch(url, {cache: 'no-store'}); if(!r.ok) throw new Error(r.status); return r.json(); }
 async function refreshPrices(force){
-  const H = S.inv.holdings; if(pricing || !H.some(x => x.src !== 'manual')) return;
+  const H = S.inv.holdings, hasGold = H.some(x => x.cls === 'gold' && x.purity && x.qty > 0);
+  if(pricing || !H.some(x => x.src !== 'manual') && !hasGold) return;
   const L = S.inv.live, at = L.at || (L.at = {}), now = Date.now(), errs = [];
   pricing = true; renderPriceStatus();
   try{
     // India: the published file changes once a day; check at most every 3 hours
     const isins = [...new Set(((S.inv.src.cas || {}).holdings || []).map(x => x.isin))];
-    if(isins.length && (force || !at.in || now - at.in > 3 * 36e5)){
-      try{ const d = await getJSON(PRICE_URL); L.in = {}; for(const k of isins) if(d.p[k]) L.in[k] = d.p[k]; L.inAsOf = d.asOf; at.in = now; }
+    if((isins.length || hasGold) && (force || !at.in || now - at.in > 3 * 36e5)){
+      try{ const d = await getJSON(PRICE_URL); L.in = {}; for(const k of isins) if(d.p[k]) L.in[k] = d.p[k]; L.inAsOf = d.asOf; if(d.gold) L.gold = d.gold; at.in = now; }
       catch(e){ errs.push('Indian prices'); }
     }
     const syms = ((S.inv.src.us || {}).holdings || []).map(x => x.symbol);
-    if(syms.length && (force || !at.fx || now - at.fx > 6 * 36e5)){
+    if((syms.length || hasGold) && (force || !at.fx || now - at.fx > 6 * 36e5)){
       try{ let d; try{ d = await getJSON('https://api.frankfurter.app/latest?from=USD&to=INR'); }catch(e){ d = await getJSON('https://api.frankfurter.dev/v1/latest?base=USD&symbols=INR'); }
         if(d.rates && d.rates.INR) L.fx = {rate: +d.rates.INR.toFixed(4), date: d.date}; at.fx = now; }
       catch(e){ errs.push('dollar rate'); }
+    }
+    if(hasGold && (force || !at.xau || now - at.xau > 2 * 6e4)){
+      try{ const d = await getJSON('https://api.gold-api.com/price/XAU'); if(d.price > 0){ L.xau = {p: d.price, t: d.updatedAt || new Date().toISOString()}; at.xau = now; } }
+      catch(e){ errs.push('the live gold price'); }
     }
     const key = fhKey();
     if(syms.length && key && (force || !at.us || now - at.us > 10 * 6e4)){
@@ -3523,10 +3550,16 @@ async function refreshPrices(force){
       if(Object.keys(us).length){ L.us = us; at.us = now; L.usMissing = bad; } else errs.push('US quotes (check your Finnhub key)');
     }
   } finally { pricing = false; }
+  const changed = Object.values(at).some(v => v === now);
   L.err = errs.join(', ');
+  if(!changed){ renderPriceStatus(); return; }
   invRebuild(); save();
+  // don't redraw under someone typing
+  const a = document.activeElement; if(a && a.closest && a.closest('#invest') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)){ renderPriceStatus(); return; }
   render();
 }
+// while the Investments page is open, keep prices fresh (each source has its own pace: gold 2 min, US 10 min, India 3 h)
+setInterval(() => { if(S.view === 'invest' && document.visibilityState === 'visible') refreshPrices(); }, 60e3);
 function renderPriceStatus(){
   if(!$('ivPrices')) return;
   const L = S.inv.live || {}, at = L.at || {}, hasUs = !!S.inv.src.us, key = fhKey();
@@ -3536,6 +3569,8 @@ function renderPriceStatus(){
     ${hasUs ? `<div class="src"><span>${L.us && Object.keys(L.us).length && key ? '✅' : '○'}</span><div><b>US stocks</b><div class="meta">${key ? (L.us && Object.keys(L.us).length ? `Live quotes from Finnhub · ${t(at.us)}${L.usMissing ? ` · ${L.usMissing} not found` : ''}` : 'Waiting for the first quotes…') : 'Add a free Finnhub key for live US prices. Until then US values come from your monthly INDmoney statement.'}${L.fx ? ` · ₹${L.fx.rate}/$ (${dShort(L.fx.date)})` : ''}</div>
       <form class="pw" id="fhForm" style="margin-top:6px"><input id="fhKey" type="password" autocomplete="off" placeholder="${key ? 'Key saved. Paste a new one to replace it' : 'Paste your Finnhub API key'}" aria-label="Finnhub API key"><button class="btn">${key ? 'Replace' : 'Save'}</button>${key ? '<button type="button" class="btn ghost" id="fhDel">Remove</button>' : ''}</form>
       ${key ? '' : '<div class="hint" style="margin-top:4px">Get one free in a minute at <a href="https://finnhub.io/register" target="_blank" rel="noopener">finnhub.io/register</a>, then copy the API key from your dashboard. It stays on this device only.</div>'}</div><span></span></div>` : ''}
+    ${(() => { if(!S.inv.holdings.some(x => x.cls === 'gold')) return ''; const r = goldRate(24), r22 = goldRate(22);
+      return `<div class="src"><span>${r ? '✅' : '○'}</span><div><b>Gold</b><div class="meta">${r ? `24K ₹${Math.round(r.rate).toLocaleString('en-IN')}/g, 22K ₹${Math.round(r22.rate).toLocaleString('en-IN')}/g ${r.live ? `now, following the world price ($${Math.round(L.xau.p).toLocaleString('en-US')}/oz · ${t(at.xau)})` : ''} · IBJA rate of ${dShort(r.date)}: ₹${Math.round(r.ibja).toLocaleString('en-IN')}/g` : 'Add the purity and weight to your gold to value it at today’s rate.'}</div></div><span></span></div>`; })()}
     <div class="row2" style="justify-content:flex-end"><span class="hint" style="flex:1">${L.err ? `⚠️ Couldn’t get ${esc(L.err)}. Showing the last prices.` : ''}</span><button class="btn" id="btnPx" style="font-size:13px" ${pricing ? 'disabled' : ''}>${pricing ? 'Updating…' : '↻ Update prices'}</button></div>`;
   $('btnPx').onclick = () => refreshPrices(true);
   if($('fhForm')) $('fhForm').onsubmit = e => { e.preventDefault(); const v = $('fhKey').value.trim(); if(!v) return; try{ localStorage.setItem('mm.finnhub', v); }catch(err){} refreshPrices(true); toast('Key saved on this device'); };
@@ -3700,6 +3735,7 @@ function growNeeds(){
   const src = S.inv.src, inI = new Set(), mfI = new Set();
   for(const t of (src.gStocks && src.gStocks.trades) || []) if(t.isin) inI.add(t.isin);
   for(const x of S.inv.holdings) if(x.src === 'cas' && x.isin){ if(x.cls === 'mf') mfI.add(x.isin); else inI.add(x.isin); }
+  const G = (S.inv.live || {}).gold; if(G && G.etf && S.inv.holdings.some(x => x.cls === 'gold')) inI.add(G.etf);   // Gold BeES, for the gold price in the past
   return {inI: [...inI], mfI: [...mfI]};
 }
 async function loadGrowPrices(){
@@ -3727,10 +3763,14 @@ function renderGrowth(){
   const el = $('ivGrow');
   if(GROW.loading && !GROW.day){ $('ivGrowSub').textContent = ''; el.innerHTML = '<div class="hint" style="padding:60px 0;text-align:center">Fetching past prices…</div>'; $('ivGrowNote').textContent = ''; return; }
   const src = S.inv.src, today = isoDay(new Date()), first = GRO.firstDate(src, H);
-  const key = [S.ivGr, today, H.length, Math.round(H.reduce((s, x) => s + x.value, 0)), GROW.day].join('|');
+  const key = [S.ivGr, today, H.length, Math.round(H.reduce((s, x) => s + x.value + x.invested, 0)), H.map(x => x.bought || '').join(), GROW.day].join('|');
   if(!GROW.cache || GROW.cache.key !== key){
     const dates = GRO.datesFor(S.ivGr, today, first);
-    GROW.cache = {key, ...GRO.series(src, H, {in: GROW.in, mf: GROW.in}, dates)};
+    // past gold price per gram: Gold BeES closes scaled to match IBJA's 24K rate on the day it was last published
+    const G = (S.inv.live || {}).gold, es = G && G.etf && GROW.in[G.etf];
+    const k = es && es.length && G.g && G.g['999'] ? G.g['999'] / GRO.priceOn(es, G.date) : 0;
+    const gold = k ? es.map(([d, p]) => [d, p * k]) : null;
+    GROW.cache = {key, ...GRO.series(src, H, {in: GROW.in, mf: GROW.in, gold}, dates)};
   }
   let P = GROW.cache.points;
   if(S.ivGr === 'all'){ let z = -1; P.forEach((p, i) => { if(i < P.length - 1 && p.value <= 0) z = i; }); P = P.slice(z + 1); }
@@ -3920,6 +3960,8 @@ function openHold(i){
       <label class="full">Name<input id="hName" required value="${esc(h.name)}" placeholder="e.g. HDFC Bank, Parag Parikh Flexi Cap, Apple"></label>
       <label>ISIN or ticker <span class="hint">(optional)</span><input id="hCode" value="${esc(code)}" placeholder="e.g. INE040A01034 or AAPL" autocapitalize="characters"></label>
       <label>Quantity <span class="hint">(optional)</span><input id="hQty" type="number" min="0" step="any" value="${h.qty || ''}" placeholder="shares or units"></label>
+      <label>Purity<select id="hPur">${[[24, '24K (999) · coins, bars'], [22, '22K (916) · most jewellery'], [18, '18K (750)']].map(([k, t]) => `<option value="${k}" ${+(h.purity || 24) === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>Bought on <span class="hint">(optional)</span><input id="hBought" type="date" value="${h.bought || ''}" max="${isoDay(new Date())}"></label>
       <label>Invested (₹)<input id="hInv" type="number" min="0" step="any" value="${h.invested || ''}" placeholder="what you paid in total"></label>
       <label>Current value (₹)<input id="hVal" type="number" min="0" step="any" required value="${h.value || ''}"></label>
       <label class="full">Value as of<input id="hAsOf" type="date" value="${h.asOf || isoDay(new Date())}" max="${isoDay(new Date())}"></label>
@@ -3934,8 +3976,15 @@ function openHold(i){
     lbl('hInv', epf ? 'Total contributed (₹)' : 'Invested (₹)'); $('hInv').placeholder = epf ? 'yours + employer’s, from the passbook' : gold ? 'what you paid, without making charges' : 'what you paid in total';
     lbl('hVal', epf ? 'Current balance (₹)' : 'Current value (₹)');
     $('hCode').closest('label').classList.toggle('hidden', gold || epf); $('hQty').closest('label').classList.toggle('hidden', epf);
+    // gold with a purity is valued at today's rate, so its value isn't typed in
+    const r = gold ? goldRate(+$('hPur').value) : null;
+    $('hPur').closest('label').classList.toggle('hidden', !gold); $('hBought').closest('label').classList.toggle('hidden', epf);
+    $('hVal').closest('label').classList.toggle('hidden', !!r); $('hAsOf').closest('label').classList.toggle('hidden', !!r);
+    $('hVal').required = !r; $('hQty').required = gold; $('hQty').closest('label').querySelector('.hint').classList.toggle('hidden', gold);
+    if(gold) lbl('hInv', 'Price paid (₹) ');
     $('hName').placeholder = gold ? 'e.g. Gold coins, Jewellery (22K)' : epf ? 'e.g. EPF – current employer' : 'e.g. HDFC Bank, Parag Parikh Flexi Cap, Apple';
-    $('hHint').innerHTML = gold ? '🪙 For the value, use today’s rate per gram × weight (22K jewellery is worth about 91.6% of the 24K rate). Count only the gold, not stones or making charges. Update it now and then, since gold prices move.'
+    $('hHint').innerHTML = gold ? (r ? `🪙 Valued at today’s rate: ₹${Math.round(r.rate).toLocaleString('en-IN')}/g for ${$('hPur').value}K${+$('hQty').value > 0 ? `, so <b>${money(+$('hQty').value * r.rate)}</b> for ${+$('hQty').value} g` : ''}. It keeps up with the gold price by itself. Weigh only the gold, not stones; leave making charges and GST out of the price paid, since you don’t get them back when you sell. Add each purchase separately with its date to see it in the growth chart.`
+        : '🪙 Today’s gold rate isn’t loaded yet, so enter the value yourself: rate per gram × weight. Once the rate loads, it updates by itself.')
       : epf ? '🏛️ Both figures are in your EPFO passbook (UAN member portal or the UMANG app): the balance is the total, and contributions are the employee + employer shares without interest. The difference shows as your gain. Update it once a year after interest is credited.'
       : INV.CLASS[k].ccy === 'USD' ? '💵 Enter rupee amounts: what you paid in ₹ including the conversion, and today’s value in ₹. Or add your INDmoney statement instead and it converts for you.' : 'For anything in your CAS, adding the CAS is easier than typing. Use this for things the CAS doesn’t cover.';
   };
@@ -3946,6 +3995,7 @@ function openHold(i){
     if(k === 'epf') a.value = 'EPFO';
     hint();
   };
+  $('hPur').onchange = hint; $('hQty').oninput = () => { if($('hCls').value === 'gold') hint(); };
   hint();
   $('gsheet').dataset.hi = i != null ? i : 'new';
   $('gsheet').classList.remove('hidden');
@@ -3991,8 +4041,12 @@ $('gsheet').addEventListener('submit', e => {
   const i = $('gsheet').dataset.hi, code = $('hCode').value.trim().toUpperCase(), isIsin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(code);
   const old = i !== 'new' ? S.inv.holdings[+i] : null;
   const h = INV.clean({id: old ? old.id : undefined, name: $('hName').value, cls: $('hCls').value, account: $('hAcct').value, isin: isIsin ? code : '', symbol: isIsin ? '' : code,
-    qty: $('hQty').value, invested: $('hInv').value, value: $('hVal').value, asOf: $('hAsOf').value || isoDay(new Date()), src: 'manual'});
+    qty: $('hQty').value, invested: $('hInv').value, value: $('hVal').value, asOf: $('hAsOf').value || isoDay(new Date()), src: 'manual',
+    bought: $('hCls').value !== 'epf' ? $('hBought').value : '', purity: $('hCls').value === 'gold' ? +$('hPur').value : 0});
+  const hp = priceGold(h); h.value = hp.value; h.asOf = hp.asOf;
+  if(h.cls === 'gold' && !(h.value > 0)){ toast('Enter the current value, or wait for today’s gold rate to load'); return; }
   if(old) S.inv.holdings[+i] = h; else S.inv.holdings.push(h);
+  if(h.cls === 'gold') refreshPrices();
   invRecord(); save(); closeGoal(); render(); toast(old ? 'Holding updated' : 'Holding added');
 }, true);
 $('gsheet').addEventListener('click', e => {

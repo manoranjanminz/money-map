@@ -137,16 +137,15 @@ def history(today_closes, today, today_navs=None):
         except Exception: pass
     meta = json.load(open('out/h/_meta.json')) if os.path.exists('out/h/_meta.json') else {'done': []}
     done = set(meta['done'])
+    nse_set = set(meta.get('nse', [])) | set(today_closes)   # everything ever traded on NSE (shares and ETFs)
     def add(d, closes):
         k = int(d.strftime('%Y%m%d'))
         for isin, px in closes.items(): H.setdefault(isin, {})[k] = round(px, 4)
+        nse_set.update(closes)
         done.add(d.isoformat())
     if today: add(dt.date.fromisoformat(today), {k: v[0] for k, v in today_closes.items()})
     # funds: kept apart so an ETF's exchange close wins over its NAV
-    F, fund_files = {}, set(meta.get('fund_files', []))
-    for f in glob.glob('out/h/INF*.json'):
-        k = os.path.basename(f)[:-5]
-        if k in fund_files: F[k] = H.pop(k, {})
+    F = {k: H.pop(k) for k in [k for k in H if k.startswith('INF') and k not in nse_set]}
     def addf(d, navs):
         k = int(d.strftime('%Y%m%d'))
         for isin, px in navs.items(): F.setdefault(isin, {})[k] = round(px, 4)
@@ -202,9 +201,9 @@ def history(today_closes, today, today_navs=None):
         if m == 0: y, m = y - 1, 12
     nfund = 0
     for isin, pts in F.items():
-        if isin in H: continue
+        if isin in nse_set: continue     # an ETF: its exchange closes are kept, not its NAV
         H[isin] = pts; nfund += 1
-    meta['fund_files'] = sorted(k for k in F if k in H and k.startswith('INF'))
+    meta.pop('fund_files', None); meta['nse'] = sorted(nse_set)
     # keep daily closes for the recent window, only the last close of each month before it
     cut = int((now - dt.timedelta(days=KEEP_DAILY)).strftime('%Y%m%d'))
     for isin, pts in H.items():

@@ -70,3 +70,10 @@ test('holdings outside the order histories start when the price first reached th
   assert.deepStrictEqual(r.points.map(p => p.invested), [0, 1000, 1000, 1000]);
   assert.deepStrictEqual(r.points.map(p => p.value), [0, 1010, 1010, 1500]);
 });
+
+test('gold added by hand follows the gold price from the day it was bought', () => {
+  const H = [{src: 'manual', cls: 'gold', name: 'Coins', qty: 10, invested: 50000, value: 120000, bought: '2025-03-15', purity: 24}];
+  const gold = [[20250101, 8000], [20250401, 9000], [20261127, 12000]];
+  const r = GRO.series({}, H, {gold}, ['2025-01-31', '2025-04-30', '2026-11-29']);
+  assert.deepStrictEqual(r.points.map(p => [p.value, p.invested]), [[0, 0], [90000, 50000], [120000, 50000]]);
+});

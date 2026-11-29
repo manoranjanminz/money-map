@@ -29,6 +29,9 @@ const INV = (() => {
       costOk: h.costOk !== false, note: h.note || '', key: h.key || '', folio: h.folio || '',
       ...(h.valueUsd != null ? {valueUsd: num(h.valueUsd), costUsd: num(h.costUsd), fx: num(h.fx), fxCost: num(h.fxCost)} : {}),
       ...(Array.isArray(h.lots) ? {lots: h.lots} : {}),
+      // added by hand: when it was bought, and for gold its purity in carats (24, 22, 18)
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(h.bought || '') ? {bought: h.bought} : {}),
+      ...([24, 22, 18].includes(+h.purity) ? {purity: +h.purity} : {}),
       ...(h.stmtValue != null ? {stmtValue: num(h.stmtValue), stmtAsOf: h.stmtAsOf || null, price: num(h.price), priced: h.priced || ''} : {}),
     };
   }
