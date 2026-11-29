@@ -370,6 +370,7 @@ td.desc{cursor:pointer}
     <button class="btn ghost" id="btnSettings" aria-label="Settings">⚙️<span class="lbl"> Settings</span></button>
     <button class="btn ghost hidden" id="btnClear">Clear<span class="lbl"> data</span></button>
     <button class="btn primary hidden" id="btnAdd">+ Add<span class="lbl"> statement</span></button>
+    <button class="btn primary hidden" id="btnAddInv">📥 Add<span class="lbl"> statements</span></button>
   </header>
   <div class="seg viewsw" id="viewSw" role="tablist" aria-label="Section">
     <button data-view="spend" role="tab">💸 Spending</button><button data-view="invest" role="tab">📈 Investments</button>
@@ -546,7 +547,7 @@ td.desc{cursor:pointer}
     </div>
     <div class="card" id="ivSrcCard">
       <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><h2>Your statements</h2><p class="sub">Add these and your holdings fill in by themselves. Add the newest CAS and US statement each month to update values. Files are read on this device and never uploaded.</p></div>
-        <button class="btn primary" id="btnInvFiles" style="font-size:13px">📥 Add statements</button></div>
+        <button class="btn" id="btnInvFiles" style="font-size:13px">📥 Add statements</button></div>
       <div id="ivPw"></div>
       <div id="ivSrc"></div>
     </div>
@@ -2212,6 +2213,7 @@ function render(){
   $('dash').classList.toggle('hidden', !has || iv);
   $('btnAdd').classList.toggle('hidden', !has || iv);
   $('btnClear').classList.toggle('hidden', !has || iv);
+  $('btnAddInv').classList.toggle('hidden', !iv);
   if(iv) return renderInvest();
   if(!has) return;
   const months = allMonths();
@@ -3300,7 +3302,8 @@ async function addInvFiles(files, password){
   renderInvest();
   renderInvPw(password && invLocked.length ? 'That password didn’t work. Try again.' : '');
   $('ivSrc').insertAdjacentHTML('afterbegin', fails.map(m => `<div class="flag">⚠️ <span>${m}</span></div>`).join(''));
-  if(done.length) toast(`Added: ${done.join(', ')}`);
+  if(done.length){ toast(`Added: ${done.join(', ')}`); window.scrollTo({top: 0, behavior: 'smooth'}); }
+  else if(fails.length || invLocked.length) $('ivSrcCard').scrollIntoView({behavior: 'smooth'});
 }
 function renderInvPw(err){
   $('ivPw').innerHTML = invLocked.length ? `<div class="flag" style="display:block">🔒 <b>${invLocked.map(f => esc(f.name)).join(', ')}</b> ${invLocked.length === 1 ? 'is' : 'are'} password-protected. For the CAS and Groww reports it's your PAN in capitals.
@@ -3308,7 +3311,7 @@ function renderInvPw(err){
     ${err ? `<div class="hint" style="color:var(--danger);margin-top:6px">${err}</div>` : '<div class="hint" style="margin-top:6px">Used only to open the file on this device. It isn’t saved.</div>'}</div>` : '';
   if($('ivPwForm')) $('ivPwForm').onsubmit = e => { e.preventDefault(); const pw = $('ivPwIn').value; if(pw){ invPw = pw; addInvFiles(invLocked, pw); } };
 }
-$('btnInvFiles').onclick = () => $('ivFile').click();
+$('btnInvFiles').onclick = $('btnAddInv').onclick = () => $('ivFile').click();
 $('ivFile').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; addInvFiles(fs, invPw); };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-srcdel]'); if(!b) return;
