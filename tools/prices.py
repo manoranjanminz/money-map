@@ -51,6 +51,7 @@ def amfi():
     for url in ('https://portal.amfiindia.com/spages/NAVAll.txt', 'https://www.amfiindia.com/spages/NAVAll.txt'):
         try: text = get(url).decode('utf-8', 'replace')
         except Exception as e: print('AMFI', url, e); continue
+        print('AMFI', url, len(text), 'chars; first lines:', [l[:120] for l in text.splitlines()[:4]])
         out, latest = {}, None
         for line in text.splitlines():
             f = line.split(';')
