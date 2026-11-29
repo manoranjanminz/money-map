@@ -16,8 +16,17 @@ const IMP = (() => {
   const FX_KEYS = Object.keys(FX).sort();
   function fxFor(ym){ ym = String(ym || '').slice(0, 7); if(FX[ym]) return FX[ym]; return ym < FX_KEYS[0] ? FX[FX_KEYS[0]] : FX[FX_KEYS[FX_KEYS.length - 1]]; }
 
-  // Companies merged into another: shares of the old one became shares of the new one at this ratio.
-  const MERGERS = {'INE001A01036': {to: 'INE040A01034', ratio: 42 / 25}};   // HDFC Ltd → HDFC Bank (42 for 25, July 2023)
+  // Company events that change what you hold without an order: bonuses, demergers, mergers.
+  // record = record date (shares bought before it count); demerger costShare = part of the parent's cost that moves to the new company.
+  const CORP = [
+    {type: 'merger', from: 'INE001A01036', to: 'INE040A01034', record: '2023-07-13', get: 42, per: 25},                       // HDFC Ltd → HDFC Bank
+    {type: 'demerger', from: 'INE154A01025', to: 'INE379A01028', record: '2025-01-06', get: 1, per: 10, costShare: 0.1351},     // ITC → ITC Hotels
+    {type: 'bonus', isin: 'INE040A01034', record: '2025-08-27', get: 1, per: 1},                                                 // HDFC Bank
+    {type: 'bonus', isin: 'INE127D01025', record: '2025-11-26', get: 1, per: 1},                                                 // HDFC AMC
+    {type: 'demerger', from: 'INE030A01027', to: 'INE2KCE01013', record: '2025-12-05', get: 1, per: 1, costShare: 0.0191},      // HUL → Kwality Wall's
+    {type: 'bonus', isin: 'INE491A01021', record: '2026-06-12', get: 1, per: 3},                                                 // City Union Bank
+  ];
+  const MERGERS = Object.fromEntries(CORP.filter(e => e.type === 'merger').map(e => [e.from, {to: e.to, ratio: e.get / e.per}]));
 
   const ISIN = /^IN[EF][A-Z0-9]{9}$/;
   const num = v => { if(typeof v === 'number') return v; const s = String(v == null ? '' : v).replace(/[₹$`,\s]/g, ''); if(!s || s === '--') return 0; const n = parseFloat(s); return isFinite(n) ? n : 0; };
@@ -272,6 +281,53 @@ const IMP = (() => {
     }
     return {lots, qty: lots.reduce((s, l) => s + l.qty, 0), cost: lots.reduce((s, l) => s + l.cost, 0)};
   }
+  // Replays your orders and the company events above in date order, first in first out, giving the lots left in each ISIN.
+  function simulate(trades, events){
+    events = events || CORP;
+    const lots = {}, L = k => lots[k] || (lots[k] = []), held = k => L(k).reduce((s, l) => s + l.qty, 0);
+    const steps = trades.map(t => ({d: t.date, o: 1, t})).concat(events.map(e => ({d: e.record, o: 0, e}))).sort((a, b) => a.d.localeCompare(b.d) || a.o - b.o);
+    const notes = {};
+    const note = (k, s) => { (notes[k] = notes[k] || []).push(s); };
+    for(const st of steps){
+      if(st.t){
+        const t = st.t;
+        if(t.side === 'buy'){ if(t.qty > 0) L(t.isin).push({date: t.date, qty: t.qty, cost: t.amount}); continue; }
+        let q = t.qty; const ls = L(t.isin);
+        while(q > 1e-9 && ls.length){ const l = ls[0], take = Math.min(q, l.qty); l.cost -= l.cost * take / l.qty; l.qty -= take; q -= take; if(l.qty <= 1e-9) ls.shift(); }
+        continue;
+      }
+      const e = st.e;
+      if(e.type === 'bonus'){
+        const n = Math.floor(held(e.isin) * e.get / e.per + 1e-9);
+        if(n > 0){ L(e.isin).push({date: e.record, qty: n, cost: 0}); note(e.isin, `${n} bonus share${n === 1 ? '' : 's'} (${e.get}:${e.per}, ${e.record}) at no cost`); }
+      } else if(e.type === 'demerger'){
+        const from = L(e.from), h = held(e.from); if(h <= 0) continue;
+        const exact = h * e.get / e.per, n = Math.floor(exact + 1e-9); if(n <= 0) continue;
+        for(const l of from){ const c = l.cost * e.costShare; L(e.to).push({date: l.date, qty: l.qty * e.get / e.per * n / exact, cost: c * n / exact}); l.cost -= c; }
+        note(e.to, `${n} share${n === 1 ? '' : 's'} received in a demerger (${e.record}), with ${(e.costShare * 100).toFixed(2)}% of the parent's cost`);
+        note(e.from, `${(e.costShare * 100).toFixed(2)}% of the cost moved to the demerged company (${e.record})`);
+      } else if(e.type === 'merger'){
+        const from = L(e.from), h = held(e.from); if(h <= 0) continue;
+        const exact = h * e.get / e.per, n = Math.floor(exact + 1e-9);
+        for(const l of from) L(e.to).push({date: l.date, qty: l.qty * e.get / e.per * n / exact, cost: l.cost * n / exact});
+        lots[e.from] = [];
+        note(e.to, `${n} share${n === 1 ? '' : 's'} received in a merger (${e.get} for ${e.per}, ${e.record})`);
+      }
+    }
+    for(const k in lots) lots[k].sort((a, b) => a.date.localeCompare(b.date));
+    return {lots, notes};
+  }
+  // First in, first out means what you still hold is always your most recent purchases. So when older history is
+  // missing (sells bigger than the purchases listed), take the newest purchases that add up to what you hold.
+  function newestLots(buys, held){
+    const out = []; let need = held;
+    for(const b of [...buys].sort((x, y) => y.date.localeCompare(x.date))){
+      if(need <= 1e-6) break;
+      const take = Math.min(need, b.qty); out.push({date: b.date, qty: take, cost: b.amount * take / b.qty}); need -= take;
+    }
+    return {lots: out.reverse(), qty: held - Math.max(0, need), cost: out.reduce((s, l) => s + l.cost, 0)};
+  }
+
   // Ratios that splits and bonus issues produce (2-for-1 split, 1:1 bonus, 1:10 bonus, 5-for-1 split, or a split plus a bonus).
   // Shares are whole numbers, so the multiplied order quantity has to land exactly on what you hold.
   const BONUS = [2, 1.5, 4 / 3, 1.25, 1.2, 1.1, 3, 4, 5], SPLIT = [1, 2, 4, 5, 10];
@@ -283,23 +339,19 @@ const IMP = (() => {
   const close = (a, b) => Math.abs(a - b) <= Math.max(0.002, 0.005 * Math.max(a, b));
   const fmtQ = q => String(+q.toFixed(3));
 
-  function costFromStockOrders(isin, held, orders){
-    const issuer = isin.slice(0, 7);
-    const same = fifo(orders.filter(o => o.isin === isin));
-    // older ISINs of the same company (changed after a split), and companies merged into this one
-    let oldQty = 0, oldCost = 0, oldLots = [], merged = false;
-    // (only for company shares: fund ISINs share a prefix across all schemes of the same fund house)
-    const related = [...new Set(orders.filter(o => o.isin !== isin && ((isin.startsWith('INE') && o.isin.slice(0, 7) === issuer) || (MERGERS[o.isin] && MERGERS[o.isin].to === isin))).map(o => o.isin))];
-    for(const r of related){
-      const f = fifo(orders.filter(o => o.isin === r)); if(f.qty <= 1e-9) continue;
-      const ratio = MERGERS[r] ? MERGERS[r].ratio : 1; if(MERGERS[r]) merged = true;
-      oldQty += f.qty * ratio; oldCost += f.cost; oldLots = oldLots.concat(f.lots.map(l => ({...l, qty: l.qty * ratio})));
-    }
-    const ordQty = same.qty + oldQty, cost = same.cost + oldCost, lots = same.lots.concat(oldLots).sort((a, b) => a.date.localeCompare(b.date));
+  function costFromStockOrders(isin, held, orders, sim){
+    sim = sim || simulate(orders);
+    const issuer = isin.slice(0, 7), lotsOf = k => sim.lots[k] || [], sum = (ls, f) => ls.reduce((s, l) => s + l[f], 0);
+    const same = lotsOf(isin);
+    // older ISINs of the same company (a split changes the ISIN); only for company shares, since all of a fund house's schemes share a prefix
+    const related = isin.startsWith('INE') ? Object.keys(sim.lots).filter(k => k !== isin && k.slice(0, 7) === issuer && !MERGERS[k] && sum(lotsOf(k), 'qty') > 1e-9) : [];
+    const oldLots = related.flatMap(lotsOf);
+    const ordQty = sum(same, 'qty') + sum(oldLots, 'qty'), cost = sum(same, 'cost') + sum(oldLots, 'cost'), lots = same.concat(oldLots).sort((a, b) => a.date.localeCompare(b.date));
+    const ev = (sim.notes[isin] || []).join('; '), evNote = ev ? ev.charAt(0).toUpperCase() + ev.slice(1) + '.' : '';
     if(ordQty <= 1e-9) return {invested: 0, costOk: false, lots: [], note: 'No purchase of this in your order history. It may have come from a demerger, a gift, or another account. Add what it cost you.'};
-    if(close(ordQty, held)) return {invested: cost, costOk: true, lots, note: merged ? 'Includes shares received in a merger.' : ''};
+    if(close(ordQty, held)) return {invested: cost, costOk: true, lots, note: evNote};
     const f = splitFactor(ordQty, held);
-    if(f) return {invested: cost, costOk: true, lots, note: `You hold ${fmtQ(held)} shares and your orders show ${fmtQ(ordQty)}: a split or bonus issue (×${+f.toFixed(2)}). Total cost stays the same.`};
+    if(f) return {invested: cost, costOk: true, lots, note: (evNote ? evNote + ' ' : '') + `You hold ${fmtQ(held)} shares and your orders show ${fmtQ(ordQty)}: a split or bonus issue (×${+f.toFixed(2)}). Total cost stays the same.`};
     if(held < ordQty) return {invested: cost * held / ordQty, costOk: true, lots, note: `Your orders show ${fmtQ(ordQty)} shares but ${fmtQ(held)} are here; the cost is scaled to what you hold.`};
     return {invested: cost, costOk: false, partial: true, lots, note: `${fmtQ(held - ordQty)} of these ${fmtQ(held)} shares aren't in your order history (bought before it starts, moved in from another account, a bonus, or a merger). The cost shown covers only the ${fmtQ(ordQty)} in your orders.`};
   }
@@ -314,7 +366,7 @@ const IMP = (() => {
     ovr = ovr || {};
     const H = [], issues = [];
     const gS = (src.gStocks && src.gStocks.trades) || [], gM = (src.gMF && src.gMF.trades) || [];
-    const fundNames = [...new Set(gM.map(t => t.name))];
+    const fundNames = [...new Set(gM.map(t => t.name))], sim = simulate(gS);
     if(src.cas){
       for(const c of src.cas.holdings){
         const isEtf = c.isFund && /\bETF\b|\bBEES\b/i.test(c.nameRaw + ' ' + c.name);
@@ -325,12 +377,15 @@ const IMP = (() => {
           r = {invested: c.cost, costOk: c.cost > 0, lots: [], note: c.cost > 0 ? '' : 'The CAS has no cost for this folio.'};
           const fn = matchFund(c.name, fundNames); if(fn) r.lots = fifo(gM.filter(t => t.name === fn)).lots;
         } else if(c.account === 'Groww' && gS.length && (!c.isFund || gS.some(t => t.isin === c.isin))){
-          r = costFromStockOrders(c.isin, c.qty, gS);
+          r = costFromStockOrders(c.isin, c.qty, gS, sim);
         } else if(c.account === 'Groww' && c.isFund && gM.length){
           const fn = matchFund(c.name, fundNames);
           if(fn){
-            const f = fifo(gM.filter(t => t.name === fn));
+            const tr = gM.filter(t => t.name === fn), f = fifo(tr);
+            const bought = tr.filter(t => t.side === 'buy').reduce((s, t) => s + t.qty, 0), sold = tr.filter(t => t.side === 'sell').reduce((s, t) => s + t.qty, 0);
+            const nl = sold > bought - 1e-6 || f.qty < c.qty - 1e-3 ? newestLots(tr.filter(t => t.side === 'buy'), c.qty) : null;
             if(close(f.qty, c.qty)) r = {invested: f.cost, costOk: true, lots: f.lots, note: ''};
+            else if(nl && close(nl.qty, c.qty)) r = {invested: nl.cost, costOk: true, lots: nl.lots, note: 'Your Groww history doesn\u2019t go back far enough to replay every sale, so the cost is taken from your most recent purchases, which are the units still held when the oldest are sold first.'};
             else if(f.qty > c.qty) r = {invested: f.cost * c.qty / f.qty, costOk: true, lots: f.lots, note: `Your Groww orders show ${fmtQ(f.qty)} units of this fund across your demat and folio; the cost is split by units.`};
             else r = {invested: f.cost, costOk: false, partial: f.qty > 0, lots: f.lots, note: `${fmtQ(c.qty - f.qty)} of these ${fmtQ(c.qty)} units aren't in your Groww order history. The cost shown covers only the ${fmtQ(f.qty)} that are.`};
           } else r.note = 'Couldn’t find this fund in your Groww order history. Add what it cost you.';
@@ -358,6 +413,6 @@ const IMP = (() => {
     return {holdings: H, issues};
   }
 
-  return {FX, fxFor, day, titleCase, cleanCasName, cleanFundName, cleanUsName, similarity, detectSheet, detectPdf, parseGrowwStocks, parseGrowwMF, parseUsTrades, parseCAS, parseUsStatement, fifo, splitFactor, costFromStockOrders, build};
+  return {FX, fxFor, day, titleCase, cleanCasName, cleanFundName, cleanUsName, similarity, detectSheet, detectPdf, parseGrowwStocks, parseGrowwMF, parseUsTrades, parseCAS, parseUsStatement, fifo, simulate, newestLots, CORP, splitFactor, costFromStockOrders, build};
 })();
 if(typeof module !== 'undefined') module.exports = IMP;

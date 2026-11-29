@@ -163,3 +163,33 @@ test('fund names: numbers must match, so Nifty 50 never matches Nifty Next 50 or
   assert.strictEqual(IMP.cleanCasName('HDFC BANK LIMITED#NEW EQUITY SHARES', false), 'HDFC Bank');
   assert.strictEqual(IMP.cleanUsName('ELI LILLY & CO COM'), 'Eli Lilly');
 });
+
+test('company events: bonus, demerger and merger are replayed in date order', () => {
+  const T = (isin, side, qty, amount, date) => ({isin, side, qty, amount, date});
+  const events = [
+    {type: 'merger', from: 'INE000M01011', to: 'INE000N01011', record: '2023-07-13', get: 42, per: 25},
+    {type: 'bonus', isin: 'INE000N01011', record: '2025-08-27', get: 1, per: 1},
+    {type: 'demerger', from: 'INE000P01011', to: 'INE000Q01011', record: '2025-01-06', get: 1, per: 10, costShare: 0.25},
+  ];
+  const sim = IMP.simulate([
+    T('INE000M01011', 'buy', 4, 10000, '2022-01-07'),        // 4 of the merged company → 6 shares (fraction paid in cash)
+    T('INE000N01011', 'buy', 10, 15000, '2024-01-18'),
+    T('INE000N01011', 'buy', 5, 4000, '2025-08-27'),          // bought on the record date: no bonus for these
+    T('INE000P01011', 'buy', 34, 13600, '2024-02-01'),        // 34 parent shares → 3 demerged shares
+  ], events);
+  const q = k => sim.lots[k].reduce((s, l) => s + l.qty, 0), c = k => sim.lots[k].reduce((s, l) => s + l.cost, 0);
+  assert.ok(Math.abs(q('INE000N01011') - ((6 + 10) * 2 + 5)) < 1e-6);
+  assert.ok(Math.abs(c('INE000N01011') - (10000 * 6 / 6.72 + 15000 + 4000)) < 0.01);
+  assert.ok(Math.abs(q('INE000Q01011') - 3) < 1e-6);
+  assert.ok(Math.abs(c('INE000Q01011') - 13600 * 0.25 * 3 / 3.4) < 0.01);
+  assert.ok(Math.abs(c('INE000P01011') - 13600 * 0.75) < 0.01);
+  assert.strictEqual(sim.lots.INE000Q01011[0].date, '2024-02-01');   // demerged shares keep the parent's purchase date
+});
+
+test('newest purchases cover a fund whose older history is missing', () => {
+  const buys = [{date: '2026-02-09', qty: 100, amount: 1000}, {date: '2026-03-09', qty: 100, amount: 1100}, {date: '2026-10-09', qty: 50, amount: 600}];
+  const r = IMP.newestLots(buys, 175);
+  assert.strictEqual(r.qty, 175);
+  assert.strictEqual(r.cost, 600 + 1100 + 250);
+  assert.strictEqual(r.lots[0].date, '2026-02-09');
+});
