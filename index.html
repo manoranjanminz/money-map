@@ -362,6 +362,14 @@ td.desc{cursor:pointer}
 .donutleg .ivrow{cursor:pointer;border-radius:8px}
 .donutleg .ivrow:hover{background:var(--surface-2)}
 .btn.danger.solid{background:var(--danger);border-color:var(--danger);color:#fff}
+.attn{border-color:var(--warn);margin-bottom:14px;background:color-mix(in srgb, var(--warn) 6%, var(--surface))}
+.attn h2{font-size:15px}
+.attnrow{display:grid;grid-template-columns:1fr 130px auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
+.attnrow .nm{font-weight:500;font-size:14px;cursor:pointer;min-width:0}
+.attnrow .meta{display:block;color:var(--muted);font-size:12px;font-weight:400}
+.attnrow input{border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:8px 10px;font:inherit;color:var(--text);min-width:0;width:100%}
+.attnrow .btn{padding:8px 12px}
+@media (max-width:560px){.attnrow{grid-template-columns:1fr auto}.attnrow .nm{grid-column:1/-1}}
 .src{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border);font-size:14px}
 .src:last-child{border-bottom:0}
 .src .meta{color:var(--muted);font-size:12px}
@@ -540,6 +548,7 @@ td.desc{cursor:pointer}
   <!-- Investments -->
   <section id="invest" class="hidden">
     <div class="stats" id="ivStats"></div>
+    <div id="ivAttn"></div>
     <div id="ivFlags"></div>
     <div class="grid2" id="ivGrid">
       <div class="card">
@@ -3326,6 +3335,13 @@ function renderInvPw(err){
   if($('ivPwForm')) $('ivPwForm').onsubmit = e => { e.preventDefault(); const pw = $('ivPwIn').value; if(pw){ invPw = pw; addInvFiles(invLocked, pw); } };
 }
 $('btnAddInv').onclick = () => $('ivFile').click();
+document.addEventListener('submit', e => {
+  const f = e.target.closest('[data-attn]'); if(!f) return; e.preventDefault();
+  const hh = S.inv.holdings[+f.dataset.attn], v = +f.querySelector('input').value;
+  if(!hh || !(v >= 0)) return;
+  if(hh.src === 'manual'){ hh.invested = v; hh.costOk = true; } else S.inv.ovr[hh.key] = {invested: v};
+  invRebuild(); save(); render(); toast(`Cost saved for ${hh.name}`);
+});
 function ivClearAsk(){
   const n = S.inv.holdings.length, nf = Object.keys(S.inv.src).length;
   $('ivClr').innerHTML = `<div style="width:100%"><b>Clear all investments?</b><div class="hint" style="margin:4px 0 10px">This removes ${n} holding${n === 1 ? '' : 's'}${nf ? `, the ${nf} statement${nf === 1 ? '' : 's'} you added` : ''} and any costs you typed in, from this device. Your spending data isn't touched. You can undo it straight after.</div>
@@ -3374,7 +3390,15 @@ function renderInvest(){
 
   // things worth your attention
   const flags = [];
-  if(s.unknownCount) flags.push(`🧾 <span><b>${s.unknownCount} holding${s.unknownCount === 1 ? '' : 's'} worth ${money(s.unknownValue)}</b> ${s.unknownCount === 1 ? 'is' : 'are'} missing some or all of ${s.unknownCount === 1 ? 'its' : 'their'} cost, usually shares from a bonus, merger, demerger or another account. ${s.unknownCount === 1 ? 'It is' : 'They are'} left out of your gain until you fill it in. <button class="btn" data-ivlist="nocost" style="font-size:12.5px;padding:3px 10px;margin-top:4px">Show them</button></span>`);
+  // holdings missing a cost get their own card at the top, with the cost typed in right there
+  const need = H.map((x, i) => ({...x, i})).filter(x => !x.costOk).sort((a, b) => b.value - a.value);
+  $('ivAttn').innerHTML = need.length ? `<div class="card attn"><h2>⚠️ ${need.length === 1 ? '1 holding needs' : need.length + ' holdings need'} your attention</h2>
+    <p class="sub">${need.length === 1 ? 'Its' : 'Their'} cost isn't in your statements, so ${need.length === 1 ? 'it is' : 'they are'} left out of your gain. Your broker app shows what you paid (the "invested" amount).</p>
+    ${need.slice(0, 6).map(x => `<form class="attnrow" data-attn="${x.i}">
+      <div class="nm" data-hold="${x.i}" role="button" tabindex="0">${esc(x.name)}<span class="meta">${esc(x.account)}${x.qty ? ` · ${+x.qty.toFixed(3)} ${x.cls === 'mf' ? 'units' : x.cls === 'gold' ? 'g' : 'shares'}` : ''} · worth ${money(x.value)}${x.invested ? ` · ${money(x.invested)} known` : ''}</span></div>
+      <input type="number" min="0" step="any" inputmode="decimal" placeholder="Total cost ₹" aria-label="Total cost of ${esc(x.name)}" required>
+      <button class="btn primary">Save</button></form>`).join('')}
+    ${need.length > 6 ? `<button class="btn ghost" data-ivlist="nocost" style="font-size:13px">See all ${need.length} →</button>` : ''}</div>` : '';
   if(C.over.length) flags.push(`⚠️ <span><b>${C.over.map(r => esc(r.name)).join(', ')}</b> ${C.over.length === 1 ? 'is' : 'are each'} more than your ${Math.round(C.limit * 100)}% limit for one company. If ${C.over.length === 1 ? 'it falls' : 'one falls'} sharply, it takes a big piece of the whole portfolio with it. Worth deciding whether to trim or stop adding.</span>`);
   if(C.multiAccount.length) flags.push(`🔗 <span><b>${C.multiAccount.map(r => esc(r.name)).join(', ')}</b> ${C.multiAccount.length === 1 ? 'is' : 'are'} held in more than one account and counted together above. When selling, tax is worked out separately for each account.</span>`);
   const imported = H.filter(h => h.src !== 'manual'), typedDup = H.filter(h => h.src === 'manual' && imported.some(x => INV.keyOf(x) === INV.keyOf(h)));
