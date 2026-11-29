@@ -374,6 +374,7 @@ td.desc{cursor:pointer}
 .src:last-child{border-bottom:0}
 .src .meta{color:var(--muted);font-size:12px}
 .src > div{min-width:0}
+.tk{font-size:11px;font-weight:600;color:var(--text-2);background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:0 5px;margin-left:4px;vertical-align:1px}
 #ivPrices .src{grid-template-columns:24px 1fr}
 #ivPrices .src > span:last-child{display:none}
 #ivPrices .pw input{min-width:0;flex:1}
@@ -3531,7 +3532,7 @@ function renderInvest(){
     }
     $('ivAlloc').innerHTML = `<div class="donutbox"><svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="${esc(AL.g.map(g => `${g.n} ${pctTxt(g.share)}`).join(', '))}">${arcs}
         <text x="90" y="86" text-anchor="middle" font-size="11" fill="var(--text-2)">Total</text><text x="90" y="104" text-anchor="middle" font-size="16" font-weight="700" fill="var(--text)">${esc(compactMoney(s.value))}</text></svg>
-      <div class="donutleg">${AL.g.map(g => `<div class="ivrow" data-ivlist="${S.ivAl}:${esc(g.k)}" role="button" tabindex="0" data-tip="${tip(g)}"><span class="sw" style="background:${AL.col(g.k)}"></span><div>${AL.em(g.k)} ${esc(g.n)}<div class="meta">${g.count} holding${g.count === 1 ? '' : 's'}${g.invested ? ` · ${g.knownValue >= g.invested ? '+' : '−'}${pctTxt(Math.abs(g.knownValue - g.invested) / g.invested)}` : ''}</div></div><div class="v">${money(g.value)}</div><div class="p">${pctTxt(g.share)}</div></div>`).join('')}
+      <div class="donutleg">${AL.g.map(g => `<div class="ivrow" data-ivlist="${S.ivAl}:${esc(g.k)}" role="button" tabindex="0" data-tip="${tip(g)}"><span class="sw" style="background:${AL.col(g.k)}"></span><div>${AL.em(g.k)} ${esc(g.n)}<div class="meta">${g.count} holding${g.count === 1 ? '' : 's'}${(() => { const d = S.ivAl === 'cls' && INV.CLASS[g.k] && INV.CLASS[g.k].ccy === 'USD' ? usdOf(H.filter(x => x.cls === g.k)) : S.ivAl === 'ccy' && g.k === 'USD' ? usdOf(H) : S.ivAl === 'acct' && g.k === 'INDmoney US' ? usdOf(H.filter(x => x.account === g.k)) : 0; return d ? ' · ' + usd(d) : ''; })()}${g.invested ? ` · ${g.knownValue >= g.invested ? '+' : '−'}${pctTxt(Math.abs(g.knownValue - g.invested) / g.invested)}` : ''}</div></div><div class="v">${money(g.value)}</div><div class="p">${pctTxt(g.share)}</div></div>`).join('')}
         <div style="text-align:right;margin-top:8px"><button class="btn ghost" data-ivlist="all" style="font-size:13px">See all holdings →</button></div></div></div>`;
 
     // concentration
@@ -3558,6 +3559,8 @@ function renderInvest(){
   renderIvClear();
 }
 
+const usd = v => '$' + (+v).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const usdOf = L => L.filter(x => x.valueUsd != null).reduce((s, x) => s + x.valueUsd, 0);
 const compactMoney = v => v >= 1e7 ? `₹${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `₹${(v / 1e5).toFixed(2)} L` : money(v);
 // full list for one slice (by kind / account / currency), everything, or what still needs a cost
 let ivListSpec = null;
@@ -3573,17 +3576,17 @@ function openIvList(spec, q){
   const row = h => {
     const g = h.costOk && h.invested > 0 ? h.value - h.invested : null;
     return `<div class="hold" data-hold="${h.i}" role="button" tabindex="0">
-      <div class="nm">${esc(h.name)}<span class="meta">${esc(h.account)}${h.qty ? ` · ${+h.qty.toFixed(3)} ${h.cls === 'mf' ? 'units' : h.cls === 'gold' ? 'g' : 'shares'}` : ''}${h.costOk && h.invested ? ` · cost ${money(h.invested)}` : ''}</span></div>
+      <div class="nm">${esc(h.name)}${h.symbol ? ` <span class="tk">${esc(h.symbol)}</span>` : ''}<span class="meta">${h.valueUsd != null ? `${+h.qty.toFixed(4)} shares × ${usd(h.price || h.valueUsd / h.qty)} = <b>${usd(h.valueUsd)}</b> · cost ${usd(h.costUsd)}` : `${esc(h.account)}${h.qty ? ` · ${+h.qty.toFixed(3)} ${h.cls === 'mf' ? 'units' : h.cls === 'gold' ? 'g' : 'shares'}` : ''}${h.costOk && h.invested ? ` · cost ${money(h.invested)}` : ''}`}</span></div>
       <div class="v">${money(h.value)}<span class="g ${g == null ? '' : g >= 0 ? 'up-g' : 'dn-g'}">${!h.costOk ? '<span class="costq">add cost</span>' : g == null ? '' : `${signMoney(g)} · ${g >= 0 ? '+' : '−'}${pctTxt(Math.abs(g / h.invested))}`}</span></div></div>`;
   };
   $('gsBody').innerHTML = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:4px"><h2 id="gsTitle" style="flex:1;margin:0;font-size:18px">${title}</h2><button class="btn ghost" id="gsClose" aria-label="Close">✕</button></div>
-    <div class="hint" style="margin-bottom:10px">${L.length} holding${L.length === 1 ? '' : 's'} · ${money(s.value)}${s.invested ? ` · ${s.gain >= 0 ? 'up' : 'down'} ${money(Math.abs(s.gain))} (${pctTxt(Math.abs(s.gainPct))})` : ''}${spec === 'nocost' ? '. Tap one to add what it cost you.' : ''}</div>
+    <div class="hint" style="margin-bottom:10px">${L.length} holding${L.length === 1 ? '' : 's'} · ${usdOf(L) ? usd(usdOf(L)) + ' = ' : ''}${money(s.value)}${usdOf(L) && (L.find(x => x.fx) || {}).fx ? ` at ₹${(L.find(x => x.fx) || {}).fx}/$` : ''}${s.invested ? ` · ${s.gain >= 0 ? 'up' : 'down'} ${money(Math.abs(s.gain))} (${pctTxt(Math.abs(s.gainPct))})` : ''}${spec === 'nocost' ? '. Tap one to add what it cost you.' : ''}</div>
     ${L.length > 8 ? `<input class="search" id="ivListQ" placeholder="Find a holding…" value="${esc(q || '')}" style="width:100%;margin-bottom:6px">` : ''}
     <div id="ivListRows">${(mode === 'cls' ? shown.map(row).join('') : INV.CLASSES.map(c => {
       // grouped by kind of investment, each with its own total and return
       const G = shown.filter(h => h.cls === c.k); if(!G.length) return '';
       const gs = INV.summary(G);
-      return `<div class="hgroup" style="padding-top:16px"><span>${c.e} ${c.n} · ${G.length}</span><span>${money(gs.value)}${gs.invested ? ` <span class="${gs.gain >= 0 ? 'up-g' : 'dn-g'}" style="font-weight:500">${gs.gain >= 0 ? '+' : '−'}${pctTxt(Math.abs(gs.gainPct))}</span>` : ''}</span></div>` + G.map(row).join('');
+      return `<div class="hgroup" style="padding-top:16px"><span>${c.e} ${c.n} · ${G.length}</span><span>${c.ccy === 'USD' ? usd(usdOf(G)) + ' · ' : ''}${money(gs.value)}${gs.invested ? ` <span class="${gs.gain >= 0 ? 'up-g' : 'dn-g'}" style="font-weight:500">${gs.gain >= 0 ? '+' : '−'}${pctTxt(Math.abs(gs.gainPct))}</span>` : ''}</span></div>` + G.map(row).join('');
     }).join('')) || '<div class="hint" style="padding:10px 0">Nothing matches.</div>'}</div>`;
   $('gsheet').classList.remove('hidden');
   if($('ivListQ')){ const inp = $('ivListQ'); inp.oninput = () => { const v = inp.value, pos = inp.selectionStart; openIvList(spec, v); const n = $('ivListQ'); n.focus(); n.setSelectionRange(pos, pos); }; }
