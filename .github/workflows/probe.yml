@@ -1,0 +1,13 @@
+name: probe
+on: workflow_dispatch
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36"
+          echo "== gold-api"; curl -s -D - -H "Origin: https://x.github.io" https://api.gold-api.com/price/XAU | head -30
+          echo; echo "== ibja"; curl -s -A "$UA" https://ibjarates.com/ -o ibja.html -w "%{http_code} %{size_download}\n"; grep -o -i -E "(lblGold999|lblgold999|999)[^<]{0,80}<[^>]*>[^<]{0,40}" ibja.html | head -20
+          grep -o -E 'id="lbl[A-Za-z0-9_]*"[^>]*>[^<]*' ibja.html | head -40
+          echo "== fx live"; curl -s -D - -H "Origin: https://x.github.io" "https://open.er-api.com/v6/latest/USD" | grep -i -E "access-control|INR" | head; 
+          curl -s "https://open.er-api.com/v6/latest/USD" | head -c 300
