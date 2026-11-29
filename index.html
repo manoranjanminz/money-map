@@ -3426,7 +3426,12 @@ function openIvList(spec, q){
   $('gsBody').innerHTML = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:4px"><h2 id="gsTitle" style="flex:1;margin:0;font-size:18px">${title}</h2><button class="btn ghost" id="gsClose" aria-label="Close">✕</button></div>
     <div class="hint" style="margin-bottom:10px">${L.length} holding${L.length === 1 ? '' : 's'} · ${money(s.value)}${s.invested ? ` · ${s.gain >= 0 ? 'up' : 'down'} ${money(Math.abs(s.gain))} (${pctTxt(Math.abs(s.gainPct))})` : ''}${spec === 'nocost' ? '. Tap one to add what it cost you.' : ''}</div>
     ${L.length > 8 ? `<input class="search" id="ivListQ" placeholder="Find a holding…" value="${esc(q || '')}" style="width:100%;margin-bottom:6px">` : ''}
-    <div id="ivListRows">${shown.map(row).join('') || '<div class="hint" style="padding:10px 0">Nothing matches.</div>'}</div>`;
+    <div id="ivListRows">${(mode === 'cls' ? shown.map(row).join('') : INV.CLASSES.map(c => {
+      // grouped by kind of investment, each with its own total and return
+      const G = shown.filter(h => h.cls === c.k); if(!G.length) return '';
+      const gs = INV.summary(G);
+      return `<div class="hgroup" style="padding-top:16px"><span>${c.e} ${c.n} · ${G.length}</span><span>${money(gs.value)}${gs.invested ? ` <span class="${gs.gain >= 0 ? 'up-g' : 'dn-g'}" style="font-weight:500">${gs.gain >= 0 ? '+' : '−'}${pctTxt(Math.abs(gs.gainPct))}</span>` : ''}</span></div>` + G.map(row).join('');
+    }).join('')) || '<div class="hint" style="padding:10px 0">Nothing matches.</div>'}</div>`;
   $('gsheet').classList.remove('hidden');
   if($('ivListQ')){ const inp = $('ivListQ'); inp.oninput = () => { const v = inp.value, pos = inp.selectionStart; openIvList(spec, v); const n = $('ivListQ'); n.focus(); n.setSelectionRange(pos, pos); }; }
 }
