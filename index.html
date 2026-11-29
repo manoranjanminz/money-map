@@ -374,6 +374,11 @@ td.desc{cursor:pointer}
 .src:last-child{border-bottom:0}
 .src .meta{color:var(--muted);font-size:12px}
 .src > div{min-width:0}
+.growleg{display:flex;gap:16px;font-size:12.5px;color:var(--text-2);margin:2px 0 6px}
+.growleg span{display:inline-flex;align-items:center;gap:6px}
+.growleg i{width:14px;height:3px;border-radius:2px;display:inline-block}
+.growleg i.dash{background:repeating-linear-gradient(90deg,var(--text-2) 0 4px,transparent 4px 7px)}
+#ivGrow svg{display:block;touch-action:pan-y}
 .tk{font-size:11px;font-weight:600;color:var(--text-2);background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:0 5px;margin-left:4px;vertical-align:1px}
 #ivPrices .src{grid-template-columns:24px 1fr}
 #ivPrices .src > span:last-child{display:none}
@@ -555,6 +560,14 @@ td.desc{cursor:pointer}
     <div class="stats" id="ivStats"></div>
     <div id="ivAttn"></div>
     <div id="ivFlags"></div>
+    <div class="card hidden" id="ivGrowCard" style="margin-bottom:14px">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="flex:1;margin:0;min-width:120px">Growth</h2>
+        <div class="seg" id="ivGrowSeg"><button data-gr="1w">1W</button><button data-gr="1m">1M</button><button data-gr="6m">6M</button><button data-gr="1y">1Y</button><button data-gr="all">All</button></div></div>
+      <p class="sub" id="ivGrowSub" style="margin-top:6px"></p>
+      <div class="growleg"><span><i style="background:var(--c1)"></i>Value</span><span><i class="dash"></i>Invested</span></div>
+      <div id="ivGrow" style="position:relative"></div>
+      <div class="hint" id="ivGrowNote" style="margin-top:8px"></div>
+    </div>
     <div class="grid2" id="ivGrid">
       <div class="card">
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:140px"><h2>How it's spread</h2></div>
@@ -1728,13 +1741,17 @@ const IMP = (() => {
     return {lots, qty: lots.reduce((s, l) => s + l.qty, 0), cost: lots.reduce((s, l) => s + l.cost, 0)};
   }
   // Replays your orders and the company events above in date order, first in first out, giving the lots left in each ISIN.
-  function simulate(trades, events){
+  // snapDates (optional, ascending 'YYYY-MM-DD'): also return what was held at the end of each of those days,
+  // snaps[i] = {key: [qty, cost]}. Used for the growth chart.
+  function simulate(trades, events, snapDates){
     events = events || CORP;
     const lots = {}, L = k => lots[k] || (lots[k] = []), held = k => L(k).reduce((s, l) => s + l.qty, 0);
     const steps = trades.map(t => ({d: t.date, o: 1, t})).concat(events.map(e => ({d: e.record, o: 0, e}))).sort((a, b) => a.d.localeCompare(b.d) || a.o - b.o);
-    const notes = {};
+    const notes = {}, snaps = [], SD = snapDates || [];
     const note = (k, s) => { (notes[k] = notes[k] || []).push(s); };
+    const snap = () => { const o = {}; for(const k in lots){ let q = 0, c = 0; for(const l of lots[k]){ q += l.qty; c += l.cost; } if(q > 1e-9) o[k] = [q, c]; } snaps.push(o); };
     for(const st of steps){
+      while(snaps.length < SD.length && SD[snaps.length] < st.d) snap();
       if(st.t){
         const t = st.t;
         if(t.side === 'buy'){ if(t.qty > 0) L(t.isin).push({date: t.date, qty: t.qty, cost: t.amount}); continue; }
@@ -1760,8 +1777,9 @@ const IMP = (() => {
         note(e.to, `${n} share${n === 1 ? '' : 's'} received in a merger (${e.get} for ${e.per}, ${e.record})`);
       }
     }
+    while(snaps.length < SD.length) snap();
     for(const k in lots) lots[k].sort((a, b) => a.date.localeCompare(b.date));
-    return {lots, notes};
+    return {lots, notes, snaps};
   }
   // First in, first out means what you still hold is always your most recent purchases. So when older history is
   // missing (sells bigger than the purchases listed), take the newest purchases that add up to what you hold.
@@ -1882,9 +1900,191 @@ const IMP = (() => {
     });
   }
 
-  return {applyPrices, FX, fxFor, day, titleCase, cleanCasName, cleanFundName, cleanUsName, similarity, detectSheet, detectPdf, parseGrowwStocks, parseGrowwMF, parseUsTrades, parseCAS, parseUsStatement, fifo, simulate, newestLots, CORP, splitFactor, costFromStockOrders, build};
+  return {applyPrices, FX, fxFor, day, titleCase, cleanCasName, cleanFundName, cleanUsName, similarity, detectSheet, detectPdf, parseGrowwStocks, parseGrowwMF, parseUsTrades, parseCAS, parseUsStatement, fifo, simulate, newestLots, matchFund, CORP, splitFactor, costFromStockOrders, build};
 })();
 if(typeof module !== 'undefined') module.exports = IMP;
+/* ===== Money Map investments: growth over time (pure functions, no DOM) =====
+   Rebuilds what you held on any past day by replaying your order histories (with splits, bonuses, mergers and
+   demergers), then values it with that day's prices:
+   - Indian shares and ETFs: NSE closing prices (as traded, so splits and bonuses line up with the replayed quantity)
+   - mutual funds: that day's NAV; for a fund with no NAV history, the NAVs at which you bought and sold, joined up
+   - US: month-end prices from the monthly statements plus the prices of your own trades, joined up, at that month's ₹/$
+   Whatever the order histories can't explain (shares moved in from elsewhere, holdings added by hand) is counted
+   from the earliest date known for it, in both value and invested, so it never shows up as a gain.
+   The last point is always today's portfolio exactly. */
+const GRO = (() => {
+  const I = typeof IMP !== 'undefined' ? IMP : require('./invimport.js');
+  const ymd = d => +String(d).slice(0, 10).replace(/-/g, '');
+  const iso = n => { const s = String(n); return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`; };
+
+  // series: ascending [[YYYYMMDD, price]]. Price on day d: the last one on or before d; before the first, the first.
+  function priceOn(series, d){
+    if(!series || !series.length) return null;
+    const k = ymd(d); let lo = 0, hi = series.length - 1;
+    if(k < series[0][0]) return series[0][1];
+    while(lo < hi){ const m = (lo + hi + 1) >> 1; if(series[m][0] <= k) lo = m; else hi = m - 1; }
+    return series[lo][1];
+  }
+  // Joined-up price: straight line between the known points around d (for prices only known on some days).
+  function priceBetween(series, d){
+    if(!series || !series.length) return null;
+    const k = ymd(d);
+    if(k <= series[0][0]) return series[0][1];
+    if(k >= series[series.length - 1][0]) return series[series.length - 1][1];
+    let i = 1; while(series[i][0] < k) i++;
+    const [k0, p0] = series[i - 1], [k1, p1] = series[i];
+    const t = (Date.UTC(+String(k).slice(0, 4), +String(k).slice(4, 6) - 1, +String(k).slice(6)) - Date.UTC(+String(k0).slice(0, 4), +String(k0).slice(4, 6) - 1, +String(k0).slice(6))) /
+              Math.max(1, Date.UTC(+String(k1).slice(0, 4), +String(k1).slice(4, 6) - 1, +String(k1).slice(6)) - Date.UTC(+String(k0).slice(0, 4), +String(k0).slice(4, 6) - 1, +String(k0).slice(6)));
+    return p0 + (p1 - p0) * t;
+  }
+  // Add a point to a price table, then keep it sorted with one price per day.
+  function addPt(T, key, d, p){ if(!(p > 0) || !key) return; (T[key] = T[key] || []).push([ymd(d), p]); }
+  function tidy(T){ for(const k in T){ const m = new Map(); for(const [d, p] of T[k].sort((a, b) => a[0] - b[0])) m.set(d, p); T[k] = [...m]; } return T; }
+
+  // The dates the chart shows. range: '1w' | '1m' | '6m' | '1y' | 'all'; first: the earliest date with anything held.
+  function datesFor(range, today, first){
+    const t = new Date(today + 'T00:00:00Z'), out = [], D = n => { const x = new Date(t); x.setUTCDate(x.getUTCDate() - n); return x.toISOString().slice(0, 10); };
+    if(range === '1w' || range === '1m' || range === '6m'){ const n = range === '1w' ? 7 : range === '1m' ? 30 : 182; for(let i = n; i >= 1; i--) out.push(D(i)); }
+    else if(range === '1y'){ for(let i = 52; i >= 1; i--) out.push(D(i * 7)); }
+    else {
+      const f = first && first < today ? new Date(first.slice(0, 7) + '-01T00:00:00Z') : new Date(t);
+      for(let y = f.getUTCFullYear(), m = f.getUTCMonth(); ; m++){
+        if(m === 12){ y++; m = 0; }
+        const e = new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10);
+        if(e >= today) break; out.push(e);
+      }
+    }
+    return (first ? out.filter(d => d >= first) : out).concat([today]);
+  }
+
+  const NICE = (() => { const o = new Set(); for(const a of [1, 2, 4, 5, 10]) for(const b of [1, 2, 1.5, 4 / 3, 1.25, 1.2, 1.1, 3, 4, 5]) if(a * b > 1) o.add(a * b); return [...o]; })();
+  const snapRatio = r => { let best = 0, be = 0.15; for(const f of NICE){ const e = Math.abs(r / f - 1); if(e < be){ be = e; best = f; } } return best; };
+  const dayBefore = d => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };
+
+  // Shares whose ISIN changed (a face-value split usually gets a new ISIN): find the day the new ISIN started trading
+  // and the ratio from the two closing prices, and replay it like a merger into the new ISIN.
+  function isinSwitches(trades, holdings, pin){
+    const by = {};
+    const seen = (isin, d) => { if(!isin || !/^INE/.test(isin)) return; const g = by[isin.slice(0, 9)] = by[isin.slice(0, 9)] || {}; if(!g[isin] || d < g[isin]) g[isin] = d; };
+    for(const t of trades) seen(t.isin, t.date);
+    for(const h of holdings) if(h.src === 'cas' && h.isin) seen(h.isin, '9999-12-31');
+    const out = [];
+    for(const g of Object.values(by)){
+      const ids = Object.keys(g); if(ids.length < 2) continue;
+      ids.sort((a, b) => ((pin[a] && pin[a][0] && iso(pin[a][0][0])) || g[a]).localeCompare((pin[b] && pin[b][0] && iso(pin[b][0][0])) || g[b]));
+      for(let i = 1; i < ids.length; i++){
+        const A = ids[i - 1], B = ids[i], sB = pin[B], sA = pin[A];
+        if(!sB || !sB.length || !sA || !sA.length) continue;
+        const day = iso(sB[0][0]), pa = priceOn(sA, dayBefore(day)), f = snapRatio(pa / sB[0][1]);
+        if(f) out.push({type: 'merger', from: A, to: B, get: f, per: 1, record: day});
+      }
+    }
+    return out;
+  }
+
+  /* src: the imported sources (cas, us, usHist, gStocks, gMF, usTrades); holdings: today's holdings (after prices);
+     px: {in: {ISIN: series}, mf: {ISIN: series}}; dates: ascending, the last one is today.
+     Returns {points: [{date, value, invested}], estimated: [names counted from an estimated date]}.
+     The last point is today's totals. */
+  function series(src, holdings, px, dates){
+    px = px || {}; const pin = px.in || {}, pmf = px.mf || {};
+    const today = dates[dates.length - 1], past = dates.slice(0, -1), all = past.concat(['9999-12-31']);
+    const gS = (src.gStocks && src.gStocks.trades) || [], gM = (src.gMF && src.gMF.trades) || [], uT = (src.usTrades && src.usTrades.trades) || [];
+    const fallback = (src.cas && src.cas.asOf) || today;
+
+    // 1. replay the order histories (US cost in rupees at the month's rate)
+    const events = I.CORP.concat(isinSwitches(gS, holdings, pin));
+    const sS = I.simulate(gS, events, all).snaps;
+    const sM = I.simulate(gM.map(t => ({...t, isin: 'F:' + t.name})), [], all).snaps;
+    const sU = I.simulate(uT.map(t => ({...t, isin: 'U:' + t.symbol, amount: t.amount * I.fxFor(t.date)})), [], all).snaps;
+    const known = Object.assign({}, sS[sS.length - 1], sM[sM.length - 1]);
+
+    // 2. prices. Funds: NAV history by ISIN, or the NAVs of your own trades joined up. Bonus issues make old closes
+    //    look high next to today's quantity, so for estimating dates prices are scaled to today's share count.
+    const fundNames = [...new Set(gM.map(t => t.name))], fundIsin = {}, T = {};
+    for(const t of gM) if(t.qty > 0) addPt(T, 'F:' + t.name, t.date, t.amount / t.qty);
+    tidy(T);
+    const priceOf = (k, d) => {
+      if(k.startsWith('F:') || k.startsWith('I:')){ const s = fundIsin[k] && pmf[fundIsin[k]]; return s && s.length ? priceOn(s, d) : priceBetween(T[k], d); }
+      return priceOn(pin[k], d);
+    };
+    const adjusted = (k, d) => { let p = priceOf(k, d); if(p == null) return null; for(const e of events) if(e.type === 'bonus' && e.isin === k && e.record > d) p /= 1 + e.get / e.per; return p; };
+
+    // 3. what the orders don't explain
+    const firstTrade = {}, lastTrade = {};
+    const mark = (k, d) => { if(!firstTrade[k] || d < firstTrade[k]) firstTrade[k] = d; if(!lastTrade[k] || d > lastTrade[k]) lastTrade[k] = d; };
+    for(const t of gS) mark(t.isin, t.date); for(const t of gM) mark('F:' + t.name, t.date);
+    for(const e of events) if(e.type === 'merger' && firstTrade[e.from]) mark(e.to, e.record);
+    const group = {}, extra = [], estimated = [];
+    for(const h of holdings){
+      if(h.src === 'us') continue;
+      let k = null;
+      if(h.src === 'cas' && h.cls !== 'mf' && h.isin) k = h.isin;
+      else if(h.src === 'cas' && h.cls === 'mf'){ const n = I.matchFund(h.name, fundNames); k = n ? 'F:' + n : 'I:' + h.isin; fundIsin[k] = h.isin; }
+      if(!k){ extra.push({fixed: true, from: h.asOf && h.asOf < today ? h.asOf : today, value: h.value, cost: h.invested}); continue; }
+      const g = group[k] || (group[k] = {qty: 0, cost: 0, name: h.name}); g.qty += h.qty; g.cost += h.invested;
+    }
+    for(const k in group){
+      const r = known[k] || [0, 0], dq = group[k].qty - r[0], dc = group[k].cost - r[1];
+      if(Math.abs(dq) <= Math.max(0.01, 0.001 * group[k].qty) && Math.abs(dc) < 5) continue;
+      let from = firstTrade[k];
+      if(dq < 0) from = lastTrade[k] || fallback;
+      else if(!from){
+        // bought outside the order histories: from the first day the price reached your average cost
+        const avg = dc / dq; from = fallback;
+        if(avg > 0) for(const d of past){ const p = adjusted(k, d); if(p != null && p >= avg){ from = d; break; } }
+        estimated.push(group[k].name);
+      }
+      extra.push({key: k, from, qty: dq, cost: dc});
+    }
+    for(const k in known) if(!group[k]) extra.push({key: k, from: lastTrade[k] || fallback, qty: -known[k][0], cost: -known[k][1]});
+
+    // 4. US: month-end values are exact from the statements; in between, your trades on their days plus the
+    //    month's market move spread evenly. Before the first statement, at cost.
+    const anchors = Object.values(src.usHist || {}).filter(m => m.asOf < today).map(m => [m.asOf, m.totalUsd]).sort((a, b) => a[0].localeCompare(b[0]));
+    const usNow = holdings.filter(h => h.src === 'us').reduce((s, h) => s + (h.valueUsd || 0), 0);
+    // the statements' dollar cost and the replayed trades can differ a little; spread that from the first US trade
+    // so the invested line doesn't step on the last day
+    const uLast = sU[sU.length - 1], usFirst = uT.reduce((a, t) => !a || t.date < a ? t.date : a, '');
+    const usAdj = usFirst ? holdings.filter(h => h.src === 'us').reduce((s, h) => s + h.invested, 0) - Object.values(uLast).reduce((s, v) => s + v[1], 0) : 0;
+    if(usNow > 0) anchors.push([today, usNow]);
+    const flow = (a, b) => uT.reduce((s, t) => t.date > a && t.date <= b ? s + (t.side === 'buy' ? t.amount : -t.amount) : s, 0);
+    const usUsd = d => {
+      if(!anchors.length || d < anchors[0][0]) return flow('0000', d);
+      let i = 0; while(i + 1 < anchors.length && anchors[i + 1][0] <= d) i++;
+      const [a, va] = anchors[i]; if(i + 1 >= anchors.length || a === d) return va + flow(a, d);
+      const [b, vb] = anchors[i + 1], days = x => Date.parse(x + 'T00:00:00Z') / 864e5;
+      return va + flow(a, d) + (vb - va - flow(a, b)) * (days(d) - days(a)) / (days(b) - days(a));
+    };
+
+    // 5. value each past day
+    const out = past.map((d, i) => {
+      const H = Object.assign({}, sS[i], sM[i]); let value = 0, invested = 0;
+      const add = (k, q, c) => { const p = priceOf(k, d); invested += c; value += p != null ? q * p : c; };
+      for(const k in H) add(k, H[k][0], H[k][1]);
+      for(const e of extra) if(e.from <= d){ if(e.fixed){ value += e.value; invested += e.cost; } else add(e.key, e.qty, e.cost); }
+      for(const k in sU[i]) invested += sU[i][k][1];
+      if(usFirst && d >= usFirst) invested += usAdj;
+      value += Math.max(0, usUsd(d)) * I.fxFor(d);
+      return {date: d, value: Math.max(0, Math.round(value)), invested: Math.max(0, Math.round(invested))};
+    });
+    out.push({date: today, value: Math.round(holdings.reduce((s, h) => s + h.value, 0)), invested: Math.round(holdings.reduce((s, h) => s + h.invested, 0))});
+    return {points: out, estimated};
+  }
+
+  // Earliest date anything was held (for the "All" range).
+  function firstDate(src, holdings){
+    const ds = [...((src.gStocks && src.gStocks.trades) || []), ...((src.gMF && src.gMF.trades) || []), ...((src.usTrades && src.usTrades.trades) || [])].map(t => t.date);
+    for(const h of holdings) if(h.src === 'manual' && h.asOf) ds.push(h.asOf);
+    return ds.length ? ds.reduce((a, b) => a < b ? a : b) : null;
+  }
+
+  // mfapi.in {data: [{date: 'DD-MM-YYYY', nav: '12.3'}]} -> ascending series
+  function fromMfapi(j){ return ((j && j.data) || []).map(r => { const m = String(r.date).match(/^(\d{2})-(\d{2})-(\d{4})$/); return m ? [+(m[3] + m[2] + m[1]), +r.nav] : null; }).filter(x => x && x[1] > 0).sort((a, b) => a[0] - b[0]); }
+
+  return {priceOn, priceBetween, datesFor, series, isinSwitches, snapRatio, firstDate, fromMfapi, ymd, iso};
+})();
+if(typeof module !== 'undefined') module.exports = GRO;
 </script>
 <script>
 /* ===================== UI ===================== */
@@ -1895,7 +2095,7 @@ const fmt2 = new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR', m
 const money = v => fmt.format(Math.round(v));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-let S = {txns: [], rules: {}, reviewed: {}, overrides: {}, budgets: {}, monthStart: 1, year: 'all', month: 'all', cat: null, q: '', limit: 60, inv: {holdings: [], limit: 0.15, history: [], src: {}, ovr: {}, live: {in: {}, us: {}, fx: null, at: {}}}, view: (() => { try{ return localStorage.getItem('mm.view') === 'invest' ? 'invest' : 'spend'; }catch(e){ return 'spend'; } })(), ivAl: 'cls', ivOpen: {}};
+let S = {txns: [], rules: {}, reviewed: {}, overrides: {}, budgets: {}, monthStart: 1, year: 'all', month: 'all', cat: null, q: '', limit: 60, inv: {holdings: [], limit: 0.15, history: [], src: {}, ovr: {}, live: {in: {}, us: {}, fx: null, at: {}}}, view: (() => { try{ return localStorage.getItem('mm.view') === 'invest' ? 'invest' : 'spend'; }catch(e){ return 'spend'; } })(), ivAl: 'cls', ivOpen: {}, ivGr: '1y'};
 
 /* ---------- storage: IndexedDB (large, durable), with localStorage as fallback ---------- */
 const IDB = (() => {
@@ -3402,11 +3602,17 @@ async function readInvFile(file, password){
 }
 async function addInvFiles(files, password){
   files = Array.from(files || []); if(!files.length) return;
-  const done = [], fails = []; invLocked = [];
+  const done = [], fails = []; invLocked = []; let nPast = 0;
   for(const f of files){
     try{
       const r = await readInvFile(f, password);
       const old = S.inv.src[r.k];
+      if(r.k === 'us'){
+        // every monthly US statement is kept (just the month-end values) for the growth chart
+        const UH = S.inv.src.usHist || (S.inv.src.usHist = {});
+        UH[r.data.asOf.slice(0, 7)] = {asOf: r.data.asOf, totalUsd: r.data.totalUsd, h: r.data.holdings.map(x => ({symbol: x.symbol, qty: x.qty, valueUsd: x.valueUsd}))};
+        if(old && old.asOf && r.data.asOf <= old.asOf){ nPast++; continue; }
+      }
       if(old && old.asOf && r.data.asOf && r.data.asOf < old.asOf){ fails.push(`<b>${esc(f.name)}</b>: older than the ${SRC_KINDS[r.k].n} you already added (${dShort(old.asOf)}), so it was skipped.`); continue; }
       S.inv.src[r.k] = r.data; done.push(SRC_KINDS[r.k].n);
     }catch(e){
@@ -3414,7 +3620,8 @@ async function addInvFiles(files, password){
       fails.push(`<b>${esc(f.name)}</b>: ${esc(e && e.message || 'couldn’t be read')}`);
     }
   }
-  if(done.length){ invRebuild(); save(); }
+  if(nPast) done.push(`${nPast} earlier US statement${nPast === 1 ? '' : 's'} for the growth chart`);
+  if(done.length){ invRebuild(); save(); GROW.cache = null; }
   renderInvest();
   renderInvPw(password && invLocked.length ? 'That password didn’t work. Try again.' : '');
   $('ivSrc').insertAdjacentHTML('afterbegin', fails.map(m => `<div class="flag">⚠️ <span>${m}</span></div>`).join(''));
@@ -3477,11 +3684,116 @@ function renderSources(){
     const s = src[k];
     if(!s) return `<div class="src todo"><span>○</span><div><b>${d.n}</b><div class="meta">${d.what}. ${d.how}.</div></div><span></span></div>`;
     const info = k === 'cas' ? `${s.holdings.length} holdings worth ${money(s.total)} · as of ${dShort(s.asOf)}`
-      : k === 'us' ? `${s.holdings.length} holdings worth $${s.totalUsd.toLocaleString('en-US', {maximumFractionDigits: 2})} · as of ${dShort(s.asOf)}`
+      : k === 'us' ? `${s.holdings.length} holdings worth $${s.totalUsd.toLocaleString('en-US', {maximumFractionDigits: 2})} · as of ${dShort(s.asOf)}${(n => n > 1 ? ` · ${n} months kept for the growth chart` : '')(Object.keys(src.usHist || {}).length)}`
       : `${s.trades.length} orders · ${mShort(s.from)} to ${mShort(s.to)}`;
     return `<div class="src"><span>✅</span><div><b>${d.n}</b><div class="meta">${info} · ${esc(s.file || '')}</div></div><button class="btn ghost" data-srcdel="${k}" style="font-size:12.5px;padding:4px 8px">Remove</button></div>`;
   }).join('');
 }
+
+/* ---------- growth over time ----------
+   Past prices come from the repository's prices branch (h/<ISIN>.json, published for every NSE share and every fund,
+   so it says nothing about what you own). Only your own ISINs are fetched; they're kept on this device. */
+const GROW = {in: {}, day: null, loading: false, err: '', cache: null};
+try{ const c = JSON.parse(localStorage.getItem('mm.hist') || 'null'); if(c && c.v === 2){ GROW.in = c.in || {}; GROW.day = c.day; } }catch(e){}
+async function poolMap(items, n, fn){ const out = []; let i = 0; await Promise.all(Array.from({length: Math.min(n, items.length)}, async () => { while(i < items.length){ const k = items[i++]; try{ out.push([k, await fn(k)]); }catch(e){ out.push([k, null]); } } })); return out; }
+function growNeeds(){
+  const src = S.inv.src, inI = new Set(), mfI = new Set();
+  for(const t of (src.gStocks && src.gStocks.trades) || []) if(t.isin) inI.add(t.isin);
+  for(const x of S.inv.holdings) if(x.src === 'cas' && x.isin){ if(x.cls === 'mf') mfI.add(x.isin); else inI.add(x.isin); }
+  return {inI: [...inI], mfI: [...mfI]};
+}
+async function loadGrowPrices(){
+  if(GROW.loading) return;
+  const day = isoDay(new Date()), N = growNeeds(), need = N.inI.concat(N.mfI);
+  if(GROW.day === day && !need.some(k => !(k in GROW.in))) return;
+  GROW.loading = true; GROW.err = ''; renderGrowth();
+  const base = PRICE_URL.replace(/in\.json$/, '');
+  try{
+    const got = await poolMap(need, 8, async k => { const r = await fetch(base + 'h/' + k + '.json', {cache: 'no-store'}); if(r.status === 404) return []; if(!r.ok) throw new Error(r.status); return (await r.json()).p || []; });
+    let failed = 0;
+    for(const [k, v] of got){ if(v) GROW.in[k] = v; else failed++; }
+    if(failed === need.length && need.length) throw new Error('none');
+    if(failed) GROW.err = `Past prices for ${failed} holding${failed === 1 ? '' : 's'} couldn’t be fetched, so they’re shown at cost.`;
+    GROW.day = day;
+    try{ localStorage.setItem('mm.hist', JSON.stringify({v: 2, day, in: GROW.in})); }catch(e){}
+  }catch(e){ GROW.err = 'Past prices couldn’t be fetched right now. Check your connection and open this page again.'; }
+  GROW.loading = false; GROW.cache = null; renderGrowth();
+}
+const GR_LABEL = {'1w': 'a week ago', '1m': 'a month ago', '6m': 'six months ago', '1y': 'a year ago'};
+function renderGrowth(){
+  const H = S.inv.holdings, card = $('ivGrowCard');
+  card.classList.toggle('hidden', !H.length); if(!H.length) return;
+  $('ivGrowSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.gr === S.ivGr));
+  const el = $('ivGrow');
+  if(GROW.loading && !GROW.day){ $('ivGrowSub').textContent = ''; el.innerHTML = '<div class="hint" style="padding:60px 0;text-align:center">Fetching past prices…</div>'; $('ivGrowNote').textContent = ''; return; }
+  const src = S.inv.src, today = isoDay(new Date()), first = GRO.firstDate(src, H);
+  const key = [S.ivGr, today, H.length, Math.round(H.reduce((s, x) => s + x.value, 0)), GROW.day].join('|');
+  if(!GROW.cache || GROW.cache.key !== key){
+    const dates = GRO.datesFor(S.ivGr, today, first);
+    GROW.cache = {key, ...GRO.series(src, H, {in: GROW.in, mf: GROW.in}, dates)};
+  }
+  let P = GROW.cache.points;
+  if(S.ivGr === 'all'){ let z = -1; P.forEach((p, i) => { if(i < P.length - 1 && p.value <= 0) z = i; }); P = P.slice(z + 1); }
+  if(P.length < 2){ $('ivGrowSub').textContent = 'Add your order histories to see how your portfolio grew.'; el.innerHTML = ''; return; }
+  const a = P[0], z = P[P.length - 1], dv = z.value - a.value, added = z.invested - a.invested, mkt = dv - added;
+  const since = S.ivGr === 'all' ? `since ${mShort(a.date)}` : `since ${GR_LABEL[S.ivGr]}`;
+  $('ivGrowSub').innerHTML = Math.abs(added) < 100
+    ? `${dv >= 0 ? 'Up' : 'Down'} <b style="color:${dv < 0 ? 'var(--bad)' : 'var(--good)'}">${money(Math.abs(dv))}</b> ${since}, all from prices moving.`
+    : `${dv >= 0 ? 'Up' : 'Down'} <b>${money(Math.abs(dv))}</b> ${since}: ${added >= 0 ? `${money(added)} you added` : `${money(-added)} you took out`}, and <b style="color:${mkt < 0 ? 'var(--bad)' : 'var(--good)'}">${signMoney(mkt)}</b> from prices moving.`;
+  drawGrowth(el, P);
+  const notes = [];
+  if(GROW.loading) notes.push('Updating past prices…');
+  if(GROW.err) notes.push(GROW.err);
+  const us = H.some(x => x.src === 'us');
+  if(us && Object.keys(src.usHist || {}).length < 2) notes.push('Add your monthly INDmoney US statements (📥 Add, all months at once) to show your US shares’ past value. Until then they count at cost.');
+  else if(us && S.ivGr !== 'all') notes.push('US values are exact at each month end (your statements); in between, your trades are on their days and the month’s price move is spread evenly.');
+  if(GROW.cache.estimated.length) notes.push(`${GROW.cache.estimated.length} holding${GROW.cache.estimated.length === 1 ? ' isn’t' : 's aren’t'} in your order histories (${GROW.cache.estimated.map(esc).join(', ')}), so ${GROW.cache.estimated.length === 1 ? 'it’s' : 'they’re'} counted from about when the price matched what you paid on average.`);
+  $('ivGrowNote').innerHTML = notes.join(' ');
+}
+function drawGrowth(el, P){
+  const W = Math.max(320, Math.min(1100, el.clientWidth || 680)), Hh = 230, padL = 52, padR = 12, padT = 10, padB = 26, n = P.length;
+  const vals = P.flatMap(p => [p.value, p.invested]);
+  let hi = Math.max(...vals), lo = S.ivGr === 'all' ? 0 : Math.min(...vals);
+  if(S.ivGr !== 'all'){ const pad = (hi - lo) * 0.08 || hi * 0.02 || 1; lo = Math.max(0, lo - pad); hi += pad; }
+  const raw = (hi - lo) / 4 || 1, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(f => f * mag).find(v => v >= raw);
+  const top = Math.ceil(hi / step) * step, bot = Math.floor(lo / step) * step;
+  const x = i => padL + (W - padL - padR) * (n === 1 ? 0.5 : i / (n - 1)), y = v => padT + (Hh - padT - padB) * (top - v) / (top - bot || 1);
+  const line = f => P.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(f(p)).toFixed(1)}`).join(' ');
+  const fmtD = d => { const t = new Date(d + 'T00:00:00'); return S.ivGr === 'all' ? (n > 30 ? String(t.getFullYear()) : t.toLocaleDateString('en-IN', {month: 'short', year: '2-digit'})) : S.ivGr === '1w' || S.ivGr === '1m' ? t.toLocaleDateString('en-IN', {day: 'numeric', month: 'short'}) : t.toLocaleDateString('en-IN', {month: 'short', year: '2-digit'}); };
+  let svg = `<svg viewBox="0 0 ${W} ${Hh}" width="100%" role="img" aria-label="Portfolio value and amount invested over time">`;
+  for(let v = bot; v <= top + 1e-9; v += step) svg += `<line x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)" stroke-width="1"/><text x="${padL - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${shortAmt(v)}</text>`;
+  // x labels: about five, without repeats
+  const want = Math.min(n, W < 480 ? 4 : 6), seen = new Set();
+  if(S.ivGr === 'all' && n > 24){
+    // years: label each January, thinned out on narrow screens
+    const js = P.map((p, i) => p.date.slice(5, 7) === '01' ? i : -1).filter(i => i > 0), every = Math.ceil(js.length / want);
+    js.forEach((i, j) => { if(j % every === 0) svg += `<text x="${x(i)}" y="${Hh - 7}" text-anchor="middle" font-size="11.5" fill="var(--text-2)">${P[i].date.slice(0, 4)}</text><line x1="${x(i)}" x2="${x(i)}" y1="${Hh - padB}" y2="${Hh - padB + 4}" stroke="var(--border)"/>`; });
+  } else for(let j = 0; j < want; j++){ const i = Math.round(j * (n - 1) / Math.max(1, want - 1)), t = fmtD(P[i].date); if(seen.has(t)) continue; seen.add(t);
+    svg += `<text x="${x(i)}" y="${Hh - 7}" text-anchor="${j === 0 ? 'start' : j === want - 1 ? 'end' : 'middle'}" font-size="11.5" fill="var(--text-2)">${t}</text>`; }
+  svg += `<path d="${line(p => p.value)} L${x(n - 1)},${y(bot)} L${x(0)},${y(bot)} Z" fill="var(--c1)" opacity="0.08"/>`;
+  svg += `<path d="${line(p => p.invested)}" fill="none" stroke="var(--text-2)" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>`;
+  svg += `<path d="${line(p => p.value)}" fill="none" stroke="var(--c1)" stroke-width="2" stroke-linejoin="round"/>`;
+  svg += `<circle cx="${x(n - 1)}" cy="${y(P[n - 1].value)}" r="4" fill="var(--c1)" stroke="var(--surface)" stroke-width="2"/>`;
+  svg += `<g id="grX" style="display:none" pointer-events="none"><line y1="${padT}" y2="${Hh - padB}" stroke="var(--text-2)" stroke-width="1"/><circle r="4.5" fill="var(--c1)" stroke="var(--surface)" stroke-width="2"/><circle r="4" fill="var(--surface)" stroke="var(--text-2)" stroke-width="2"/></g>`;
+  const cw = (W - padL - padR) / Math.max(1, n - 1);
+  P.forEach((p, i) => {
+    const g = p.value - p.invested, dl = new Date(p.date + 'T00:00:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'});
+    const tip = `<b>${dl}${i === n - 1 ? ' (today)' : ''}</b><br>Value: ${money(p.value)}<br>Invested: ${money(p.invested)}<br>Gain: ${signMoney(g)}${p.invested > 0 ? ` (${pctTxt(g / p.invested)})` : ''}`;
+    svg += `<rect x="${(x(i) - cw / 2).toFixed(1)}" y="${padT}" width="${cw.toFixed(1)}" height="${Hh - padT - padB}" fill="transparent" data-gi="${i}" data-tip="${tip.replace(/"/g, '&quot;')}"/>`;
+  });
+  el.innerHTML = svg + '</svg>';
+  el._pts = P.map((p, i) => [x(i), y(p.value), y(p.invested)]);
+}
+// crosshair follows the pointer (and a tap on phones)
+['mouseover', 'click'].forEach(ev => $('ivGrow').addEventListener(ev, e => {
+  const r = e.target.closest('[data-gi]'), g = $('grX'), el = $('ivGrow'); if(!g) return;
+  if(!r){ g.style.display = 'none'; return; }
+  const [px, yv, yi] = el._pts[+r.dataset.gi], c = g.querySelectorAll('circle');
+  g.style.display = ''; g.querySelector('line').setAttribute('x1', px); g.querySelector('line').setAttribute('x2', px);
+  c[0].setAttribute('cx', px); c[0].setAttribute('cy', yv); c[1].setAttribute('cx', px); c[1].setAttribute('cy', yi);
+}));
+$('ivGrow').addEventListener('mouseleave', () => { const g = $('grX'); if(g) g.style.display = 'none'; });
+$('ivGrowSeg').addEventListener('click', e => { const b = e.target.closest('[data-gr]'); if(b){ S.ivGr = b.dataset.gr; renderGrowth(); } });
 
 function renderInvest(){
   const H = S.inv.holdings, s = INV.summary(H), C = INV.concentration(H, S.inv.limit);
@@ -3555,6 +3867,8 @@ function renderInvest(){
   if($('btnInvFiles2')) $('btnInvFiles2').onclick = () => $('ivFile').click();
   renderSources();
   renderPriceStatus();
+  renderGrowth();
+  if(S.view === 'invest' && H.length) loadGrowPrices();
   renderManual();
   renderIvClear();
 }

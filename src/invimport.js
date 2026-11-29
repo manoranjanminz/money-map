@@ -282,13 +282,17 @@ const IMP = (() => {
     return {lots, qty: lots.reduce((s, l) => s + l.qty, 0), cost: lots.reduce((s, l) => s + l.cost, 0)};
   }
   // Replays your orders and the company events above in date order, first in first out, giving the lots left in each ISIN.
-  function simulate(trades, events){
+  // snapDates (optional, ascending 'YYYY-MM-DD'): also return what was held at the end of each of those days,
+  // snaps[i] = {key: [qty, cost]}. Used for the growth chart.
+  function simulate(trades, events, snapDates){
     events = events || CORP;
     const lots = {}, L = k => lots[k] || (lots[k] = []), held = k => L(k).reduce((s, l) => s + l.qty, 0);
     const steps = trades.map(t => ({d: t.date, o: 1, t})).concat(events.map(e => ({d: e.record, o: 0, e}))).sort((a, b) => a.d.localeCompare(b.d) || a.o - b.o);
-    const notes = {};
+    const notes = {}, snaps = [], SD = snapDates || [];
     const note = (k, s) => { (notes[k] = notes[k] || []).push(s); };
+    const snap = () => { const o = {}; for(const k in lots){ let q = 0, c = 0; for(const l of lots[k]){ q += l.qty; c += l.cost; } if(q > 1e-9) o[k] = [q, c]; } snaps.push(o); };
     for(const st of steps){
+      while(snaps.length < SD.length && SD[snaps.length] < st.d) snap();
       if(st.t){
         const t = st.t;
         if(t.side === 'buy'){ if(t.qty > 0) L(t.isin).push({date: t.date, qty: t.qty, cost: t.amount}); continue; }
@@ -314,8 +318,9 @@ const IMP = (() => {
         note(e.to, `${n} share${n === 1 ? '' : 's'} received in a merger (${e.get} for ${e.per}, ${e.record})`);
       }
     }
+    while(snaps.length < SD.length) snap();
     for(const k in lots) lots[k].sort((a, b) => a.date.localeCompare(b.date));
-    return {lots, notes};
+    return {lots, notes, snaps};
   }
   // First in, first out means what you still hold is always your most recent purchases. So when older history is
   // missing (sells bigger than the purchases listed), take the newest purchases that add up to what you hold.
@@ -436,6 +441,6 @@ const IMP = (() => {
     });
   }
 
-  return {applyPrices, FX, fxFor, day, titleCase, cleanCasName, cleanFundName, cleanUsName, similarity, detectSheet, detectPdf, parseGrowwStocks, parseGrowwMF, parseUsTrades, parseCAS, parseUsStatement, fifo, simulate, newestLots, CORP, splitFactor, costFromStockOrders, build};
+  return {applyPrices, FX, fxFor, day, titleCase, cleanCasName, cleanFundName, cleanUsName, similarity, detectSheet, detectPdf, parseGrowwStocks, parseGrowwMF, parseUsTrades, parseCAS, parseUsStatement, fifo, simulate, newestLots, matchFund, CORP, splitFactor, costFromStockOrders, build};
 })();
 if(typeof module !== 'undefined') module.exports = IMP;
