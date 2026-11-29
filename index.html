@@ -3970,7 +3970,9 @@ const PRICE_URL = (() => {
 const fhKey = () => { try{ return localStorage.getItem('mm.finnhub') || ''; }catch(e){ return ''; } };
 let pricing = false;
 async function getJSON(url){ const r = await fetch(url, {cache: 'no-store'}); if(!r.ok) throw new Error(r.status); return r.json(); }
-async function refreshPrices(force){
+/* When prices are fetched. force: the ↻ button, everything now. fresh: opening the app or coming back to it, live
+   quotes (US, gold, rupee) now and the daily file if it's over an hour old. Otherwise each source at its own pace. */
+async function refreshPrices(force, fresh){
   const H = S.inv.holdings, hasGold = H.some(x => x.cls === 'gold' && x.purity && x.qty > 0);
   if(pricing || !H.some(x => x.src !== 'manual') && !hasGold) return;
   const L = S.inv.live, at = L.at || (L.at = {}), now = Date.now(), errs = [];
@@ -3978,22 +3980,22 @@ async function refreshPrices(force){
   try{
     // India: the published file changes once a day; check at most every 3 hours
     const isins = [...new Set(((S.inv.src.cas || {}).holdings || []).map(x => x.isin))];
-    if((isins.length || hasGold) && (force || !at.in || now - at.in > 3 * 36e5)){
+    if((isins.length || hasGold) && (force || !at.in || now - at.in > (fresh ? 36e5 : 3 * 36e5) || hasGold && !L.gold)){
       try{ const d = await getJSON(PRICE_URL); L.in = {}; for(const k of isins) if(d.p[k]) L.in[k] = d.p[k]; L.inAsOf = d.asOf; if(d.gold) L.gold = d.gold; at.in = now; }
       catch(e){ errs.push('Indian prices'); }
     }
     const syms = ((S.inv.src.us || {}).holdings || []).map(x => x.symbol);
-    if((syms.length || hasGold) && (force || !at.fx || now - at.fx > 6 * 36e5)){
+    if((syms.length || hasGold) && (force || !L.fx || !at.fx || now - at.fx > (fresh ? 36e5 : 6 * 36e5))){
       try{ let d; try{ d = await getJSON('https://api.frankfurter.app/latest?from=USD&to=INR'); }catch(e){ d = await getJSON('https://api.frankfurter.dev/v1/latest?base=USD&symbols=INR'); }
         if(d.rates && d.rates.INR) L.fx = {rate: +d.rates.INR.toFixed(4), date: d.date}; at.fx = now; }
       catch(e){ errs.push('dollar rate'); }
     }
-    if(hasGold && (force || !at.xau || now - at.xau > 2 * 6e4)){
+    if(hasGold && (force || fresh || !at.xau || now - at.xau > 2 * 6e4)){
       try{ const d = await getJSON('https://api.gold-api.com/price/XAU'); if(d.price > 0){ L.xau = {p: d.price, t: d.updatedAt || new Date().toISOString()}; at.xau = now; } }
       catch(e){ errs.push('the live gold price'); }
     }
     const key = fhKey();
-    if(syms.length && key && (force || !at.us || now - at.us > 10 * 6e4)){
+    if(syms.length && key && (force || fresh && now - (at.us || 0) > 6e4 || !at.us || now - at.us > 10 * 6e4)){
       const us = {}; let bad = 0;
       for(let i = 0; i < syms.length; i += 8){   // a few at a time, well inside the free limit of 60 a minute
         await Promise.all(syms.slice(i, i + 8).map(async sym => {
@@ -4501,7 +4503,7 @@ $('gsheet').addEventListener('submit', e => {
   const hp = priceGold(h); h.value = hp.value; h.asOf = hp.asOf;
   if(h.cls === 'gold' && !(h.value > 0)){ toast('Enter the current value, or wait for today’s gold rate to load'); return; }
   if(old) S.inv.holdings[+i] = h; else S.inv.holdings.push(h);
-  if(h.cls === 'gold') refreshPrices();
+  if(h.cls === 'gold') refreshPrices(false, true);
   invRecord(); save(); closeGoal(); render(); toast(old ? 'Holding updated' : 'Holding added');
 }, true);
 $('gsheet').addEventListener('click', e => {
