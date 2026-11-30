@@ -421,6 +421,27 @@ const CARDS = (() => {
     return out;
   }
 
+  // Cards worth closing: repeatedly drop the card whose removal raises the yearly total most (its fee outweighs what it
+  // adds over your other cards), while that gain is at least minGain. Free cards are never suggested.
+  function prune(cards, m, p, minGain){
+    minGain = minGain == null ? 200 : minGain;
+    let set = cards.slice(), cur = plan(set, m, p);
+    const steps = [];
+    if(!cur) return {steps, plan: null};
+    while(set.length > 1){
+      let best = null;
+      for(const c of set){
+        if(!(c.fee > 0)) continue;
+        const rest = set.filter(x => x !== c), pl = plan(rest, m, p), gain = pl.net - cur.net;
+        if(!best || gain > best.gain) best = {card: c, gain, plan: pl, before: cur.per.find(x => x.card === c)};
+      }
+      if(!best || best.gain < minGain) break;
+      steps.push({card: best.card, gain: best.gain, fee: best.before.v.fee, rewards: best.before.v.rewards + best.before.v.milestones, netAfter: best.plan.net});
+      set = set.filter(x => x !== best.card); cur = best.plan;
+    }
+    return {steps, plan: cur};
+  }
+
   // Monthly spend from categorised bank and card transactions: the last `months` full calendar months, clipped to the
   // days your statements actually cover, divided by that many days (so a statement starting on the 15th counts as
   // half a month, not a whole one). Refunds are taken off the spend they reverse when it's clear which one that is.
@@ -490,6 +511,6 @@ const CARDS = (() => {
       card: cover.card && cover.bank ? {from: iso(cover.card.from), to: iso(cover.card.to), months: Math.round(cover.card.mo * 10) / 10} : null};
   }
 
-  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, PAY, monthRewards, value, rank, bestPair, bestSet, plan, fromTransactions, eligible};
+  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, PAY, monthRewards, value, rank, bestPair, bestSet, plan, prune, fromTransactions, eligible};
 })();
 if(typeof module !== 'undefined') module.exports = CARDS;

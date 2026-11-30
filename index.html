@@ -439,6 +439,8 @@ td.desc{cursor:pointer}
 .cd-how td:nth-child(2){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-right:10px}
 .cd-pay{display:inline-block;margin-top:4px;font-size:11.5px;font-weight:500;color:var(--text-2);background:var(--surface-2);border-radius:6px;padding:1px 6px}
 .cd-pay.bill{color:var(--good)}
+.cd-close{background:var(--surface-2);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:13.5px}.cd-close h3{margin:0 0 4px;font-size:14px}.cd-close p{margin:4px 0}
+.cd-ok{margin:10px 0 0}
 .cd-use{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:10px}
 .cd-use td{padding:9px 0;border-top:1px solid var(--border);vertical-align:top}
 .cd-use td:first-child{width:42%;padding-right:12px}
@@ -2991,6 +2993,27 @@ const CARDS = (() => {
     return out;
   }
 
+  // Cards worth closing: repeatedly drop the card whose removal raises the yearly total most (its fee outweighs what it
+  // adds over your other cards), while that gain is at least minGain. Free cards are never suggested.
+  function prune(cards, m, p, minGain){
+    minGain = minGain == null ? 200 : minGain;
+    let set = cards.slice(), cur = plan(set, m, p);
+    const steps = [];
+    if(!cur) return {steps, plan: null};
+    while(set.length > 1){
+      let best = null;
+      for(const c of set){
+        if(!(c.fee > 0)) continue;
+        const rest = set.filter(x => x !== c), pl = plan(rest, m, p), gain = pl.net - cur.net;
+        if(!best || gain > best.gain) best = {card: c, gain, plan: pl, before: cur.per.find(x => x.card === c)};
+      }
+      if(!best || best.gain < minGain) break;
+      steps.push({card: best.card, gain: best.gain, fee: best.before.v.fee, rewards: best.before.v.rewards + best.before.v.milestones, netAfter: best.plan.net});
+      set = set.filter(x => x !== best.card); cur = best.plan;
+    }
+    return {steps, plan: cur};
+  }
+
   // Monthly spend from categorised bank and card transactions: the last `months` full calendar months, clipped to the
   // days your statements actually cover, divided by that many days (so a statement starting on the 15th counts as
   // half a month, not a whole one). Refunds are taken off the spend they reverse when it's clear which one that is.
@@ -3060,7 +3083,7 @@ const CARDS = (() => {
       card: cover.card && cover.bank ? {from: iso(cover.card.from), to: iso(cover.card.to), months: Math.round(cover.card.mo * 10) / 10} : null};
   }
 
-  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, PAY, monthRewards, value, rank, bestPair, bestSet, plan, fromTransactions, eligible};
+  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, PAY, monthRewards, value, rank, bestPair, bestSet, plan, prune, fromTransactions, eligible};
 })();
 if(typeof module !== 'undefined') module.exports = CARDS;
 </script>
@@ -6100,7 +6123,14 @@ function cdPlan(){
   if(!held.length){ $('cdPlan').innerHTML = '<p class="hint" style="margin:0">Pick the cards you have above to see which one to use for each kind of spend.</p>'; return; }
   if(!total){ $('cdPlan').innerHTML = '<p class="hint" style="margin:0">Enter your monthly spending above to see which card to use for what.</p>'; return; }
   const r = CARDS.plan(held, m, P), gain = r.net - r.single.net;
-  $('cdPlan').innerHTML = `<h2 style="margin:0">🧭 Use this card for…</h2>` + cdPlanBody(r, total, held, 'plan',
+  const pr = held.length > 1 ? CARDS.prune(held, m, P, 200) : {steps: []};
+  const idle = r.per.filter(x => !x.spend && !(x.card.fee > 0) && !pr.steps.some(s => s.card === x.card)).map(x => x.card);
+  const closeHtml = pr.steps.length ? `<div class="cd-close"><h3>✂️ Worth closing</h3>
+      ${pr.steps.map(st => `<p><b>${esc(st.card.name)}</b>: closing it leaves you <b>${cdMoney(st.gain)}</b> a year better off. ${st.rewards > 0.5 ? `Its ${cdMoney(st.fee)} fee is more than the ${cdMoney(Math.max(0, st.fee - st.gain))} extra it earns over your other cards, which would pick up most of its ${cdMoney(st.rewards)} of rewards.` : `Your other cards cover all your spending better, so its ${cdMoney(st.fee)} fee buys you nothing.`}</p>`).join('')}
+      <p class="hint" style="margin:6px 0 0">With ${pr.steps.length === 1 ? 'it' : 'them'} closed your cards are worth ${cdMoney(pr.plan.net)} a year, up from ${cdMoney(r.net)}. Before closing, ask the bank to switch it to a free card instead: you keep the card’s age and credit limit, which helps your credit score. Use up its points first, and check whether a spend-based fee waiver is close.</p></div>`
+    : held.length > 1 ? `<p class="hint cd-ok">✅ Every fee you pay earns its keep: closing any one card would cost you more in rewards than it saves.</p>` : '';
+  const idleHtml = idle.length ? `<p class="hint" style="margin:8px 0 0">${idle.map(c => esc(c.name)).join(', ')} ${idle.length === 1 ? 'isn’t' : 'aren’t'} needed for your spending, but ${idle.length === 1 ? 'it’s' : 'they’re'} free to keep: an old card left open helps your credit score.</p>` : '';
+  $('cdPlan').innerHTML = `<h2 style="margin:0">🧭 Use this card for…</h2>` + closeHtml + idleHtml + cdPlanBody(r, total, held, 'plan',
     `${held.length > 1 ? (gain > 50 ? `This split gets you <b>${cdMoney(gain)}</b> a year more than putting everything on ${esc(r.single.card.name)}.` : `Putting everything on ${esc(r.single.card.name)} does just as well.`) : ''} Fees of all your cards are counted, since you pay them either way.`);
 }
 function cdPlanBody(r, total, held, ns, lead){

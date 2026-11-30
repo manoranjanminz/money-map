@@ -138,3 +138,13 @@ test('every card says how its reward reaches you; cash-only leaves out coins and
   assert.ok(e.length > 5 && e.every(c => c.pay === 'bill' || c.pay === 'claim'));
   assert.ok(!e.some(c => c.id === 'irctc-sbi' || c.id === 'tata-neu-infinity'));
 });
+
+test('cards worth closing: a fee card that adds little over the others is suggested, free cards never', () => {
+  const held = ['sbi-cashback', 'hdfc-millennia', 'idfc-millennia', 'axis-magnus'].map(id => C.BY[id]);
+  const r = C.prune(held, M({amazon: 6000, food: 2000, offline: 5000}), {});
+  const ids = r.steps.map(x => x.card.id);
+  assert.ok(ids.includes('axis-magnus'));
+  assert.ok(!ids.includes('idfc-millennia'));
+  r.steps.forEach(x => assert.ok(x.gain >= 200));
+  assert.ok(r.plan.net >= C.plan(held, M({amazon: 6000, food: 2000, offline: 5000}), {}).net);
+});
