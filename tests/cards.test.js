@@ -1,0 +1,74 @@
+// Run with: node --test tests/cards.test.js  (from the repository root)
+// All spending here is made up.
+const test = require('node:test'), assert = require('node:assert');
+const C = require('../src/cards.js');
+const M = o => Object.assign(Object.fromEntries(C.ALL.map(k => [k, 0])), o);
+
+test('caps: SBI Cashback stops at ₹2,000 online, nothing past the cap', () => {
+  const c = C.BY['sbi-cashback'];
+  assert.strictEqual(C.monthRewards(c, M({amazon: 30000}), {}).total, 1500);
+  assert.strictEqual(C.monthRewards(c, M({amazon: 60000}), {}).total, 2000);
+  assert.strictEqual(C.monthRewards(c, M({rent: 20000, fuel: 5000}), {}).total, 0);
+});
+
+test('past a cap the rest falls to the base rate (HDFC Millennia)', () => {
+  const r = C.monthRewards(C.BY['hdfc-millennia'], M({amazon: 30000}), {});
+  assert.strictEqual(r.total, 1000 + 100);   // 5% capped at 1,000 on 20,000, then 1% on the other 10,000
+});
+
+test('points are valued by how you redeem them', () => {
+  const c = C.BY['regalia-gold'];
+  assert.strictEqual(+C.monthRewards(c, M({offline: 10000}), {redeem: 'travel'}).total.toFixed(2), 125);
+  assert.strictEqual(+C.monthRewards(c, M({offline: 10000}), {redeem: 'cash'}).total.toFixed(2), 87.5);
+});
+
+test('IDFC tiers: 0.75% up to ₹20,000 a month, 2.5% above', () => {
+  const r = C.monthRewards(C.BY['idfc-select'], M({offline: 30000}), {});
+  assert.strictEqual(+r.total.toFixed(2), +(20000 * 0.03 * 0.25 + 10000 * 0.10 * 0.25).toFixed(2));
+});
+
+test('Airtel bill cashback is limited by cashback on other spends', () => {
+  const c = C.BY['airtel-axis'];
+  assert.strictEqual(C.monthRewards(c, M({telecom: 1000}), {airtel: true}).total, 0);
+  assert.strictEqual(C.monthRewards(c, M({telecom: 1000, offline: 10000}), {airtel: true}).total, 100 + 200);
+});
+
+test('fee, waiver, forex and lounges in the yearly value', () => {
+  const v = C.value(C.BY['sbi-cashback'], M({amazon: 10000, offline: 10000}), {});
+  assert.ok(v.waived); assert.strictEqual(v.fee, 0); assert.strictEqual(v.rewards, (500 + 100) * 12);
+  const w = C.value(C.BY['sbi-cashback'], M({amazon: 5000}), {});
+  assert.ok(!w.waived); assert.strictEqual(Math.round(w.fee), Math.round(999 * 1.18));
+  const f = C.value(C.BY['idfc-select'], M({intl: 10000}), {});
+  assert.strictEqual(f.forex, 0);
+  const g = C.value(C.BY['sbi-cashback'], M({intl: 10000}), {});
+  assert.strictEqual(Math.round(g.forex), Math.round(120000 * 0.035 * 1.18));
+  const l = C.value(C.BY['diners-black'], M({offline: 10000}), {loungeDom: 6, loungeIntl: 2});
+  assert.strictEqual(l.lounges, 6 * 750 + 2 * 1500);
+  const s = C.value(C.BY['scapia'], M({offline: 10000}), {loungeDom: 6});
+  assert.strictEqual(s.lounges, 0);   // ₹20,000 a month needed
+});
+
+test('ranking and best pair', () => {
+  const m = M({amazon: 8000, food: 6000, grocApp: 5000, offline: 15000, telecom: 1500});
+  const r = C.rank(m, {});
+  assert.ok(r.length > 10); assert.ok(r[0].net >= r[1].net);
+  assert.ok(!r.some(x => x.card.invite || x.card.closed));
+  const pr = C.bestPair(m, {});
+  assert.ok(pr.net >= r[0].net - 1);
+  assert.ok(Object.values(pr.assign).every(id => id === pr.a.id || id === pr.b.id));
+});
+
+test('monthly spend from categorised transactions', () => {
+  const tx = [
+    {date: '2026-10-05', amount: -1200, desc: 'UPI/BLINK COMMERCE', cat: 'Groceries'},
+    {date: '2026-10-07', amount: -800, desc: 'ZOMATO', cat: 'Food & Dining'},
+    {date: '2026-09-07', amount: -1000, desc: 'AMAZON PAY', cat: 'Shopping'},
+    {date: '2026-09-09', amount: -3000, desc: 'HP PETROL PUMP', cat: 'Transport & Fuel'},
+    {date: '2026-09-10', amount: -5000, desc: 'MOM', cat: 'Family'},
+    {date: '2026-11-02', amount: -9999, desc: 'AMAZON', cat: 'Shopping'},   // current month: left out
+  ];
+  const r = C.fromTransactions(tx, 6, '2026-11-30');
+  assert.strictEqual(r.months, 2);
+  assert.strictEqual(r.monthly.grocApp, 600); assert.strictEqual(r.monthly.food, 400); assert.strictEqual(r.monthly.amazon, 500); assert.strictEqual(r.monthly.fuel, 1500);
+  assert.strictEqual(r.unmapped, 2500);
+});

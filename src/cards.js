@@ -1,0 +1,298 @@
+/* ===== Money Map: credit card finder (pure functions, no DOM) =====
+   Works out what each card would be worth a year on your own spending: rewards (with each card's caps and the
+   spends it doesn't reward), milestone bonuses, the lounge visits you'd use, minus the fee (unless your spending
+   waives it) and the mark-up on spending abroad. Also finds the best pair of cards and which to use for what.
+   Card terms were checked against card-comparison sites on the date in CHECKED; banks change them often, so the
+   app says to confirm on the bank's site before applying. */
+const CARDS = (() => {
+  const CHECKED = '2026-11-30';
+  // What you spend on, per month
+  const BUCKETS = [
+    {k: 'amazon', n: 'Amazon', e: '📦'},
+    {k: 'flipkart', n: 'Flipkart & Myntra', e: '🛍️'},
+    {k: 'online', n: 'Other online shopping, cabs & apps', e: '🌐'},
+    {k: 'food', n: 'Food delivery', e: '🛵'},
+    {k: 'dining', n: 'Restaurants & cafés', e: '🍽️'},
+    {k: 'grocApp', n: 'Groceries on apps', e: '🛒'},
+    {k: 'grocShop', n: 'Groceries in shops', e: '🧺'},
+    {k: 'travel', n: 'Flights & hotels', e: '✈️'},
+    {k: 'fuel', n: 'Fuel', e: '⛽'},
+    {k: 'telecom', n: 'Mobile, broadband & DTH', e: '📱'},
+    {k: 'utilities', n: 'Electricity, gas & water', e: '💡'},
+    {k: 'rent', n: 'Rent (by card)', e: '🏠'},
+    {k: 'insurance', n: 'Insurance premiums', e: '🛡️'},
+    {k: 'education', n: 'School & college fees', e: '📚'},
+    {k: 'offline', n: 'Other shops, UPI & everything else', e: '🏪'},
+    {k: 'intl', n: 'Spending abroad (in foreign currency)', e: '🌍'},
+  ];
+  const ALL = BUCKETS.map(b => b.k);
+  const ONLINE = ['amazon', 'flipkart', 'online', 'food', 'grocApp', 'travel'];
+  const DEF_PREFS = {prime: true, foodApp: 'both', grocApp: 'blinkit', fuelBrand: 'other', airtel: false, redeem: 'cash',
+    loungeDom: 0, loungeIntl: 0, loungeDomValue: 750, loungeIntlValue: 1500, maxFee: 'any', applyOnly: true};
+  // share of food delivery / grocery apps that goes to a given brand, from your preferences
+  const foodShare = (p, app) => p.foodApp === 'both' ? 0.5 : p.foodApp === app ? 1 : 0;
+  const grocShare = (p, app) => p.grocApp === app ? 1 : 0;
+
+  /* Card definitions. unit '%': rates are % back. unit 'pts': rates are points (or miles/coins) per ₹100 and caps
+     are in points; pv gives ₹ per point for cash-like and travel redemptions. Rules run in order; spend a rule
+     takes is not counted again. over: 'zero' if spend past a rule's cap earns nothing, else it falls to the base.
+     none: what earns nothing. Caps are per month. Fees are before 18% GST. */
+  const LIST = [
+    {id: 'sbi-cashback', name: 'SBI Card Cashback', bank: 'SBI Card', unit: '%', type: 'cashback',
+      rules: [{b: ONLINE, r: 5, cap: 'on', over: 'zero'}], caps: {on: 2000, off: 2000}, base: 1, baseCap: 'off', baseOver: 'zero',
+      none: ['fuel', 'rent', 'utilities', 'telecom', 'insurance', 'education'], fee: 999, join: 999, waiver: 200000, forex: 3.5,
+      best: '5% on almost any online spend', note: 'From April 2026: 5% online capped at ₹2,000 and 1% offline capped at ₹2,000 a statement cycle; spend past a cap earns nothing. No cashback on fuel, rent, bills, insurance, education, gaming, tolls or tax payments.',
+      src: 'https://www.pickmycard.in/cards/sbi-cashback'},
+    {id: 'hdfc-millennia', name: 'HDFC Millennia', bank: 'HDFC Bank', unit: '%', type: 'cashback',
+      rules: [{b: ['amazon', 'flipkart', 'food'], r: 5, cap: 'a'}], caps: {a: 1000, b: 1000}, base: 1, baseCap: 'b', baseOver: 'zero',
+      none: ['fuel', 'rent', 'education'], fee: 1000, join: 1000, waiver: 100000, forex: 3.5,
+      lounge: {dom: 4, gate: {quarter: 100000}},
+      best: '5% on Amazon, Flipkart, Myntra, Swiggy, Zomato and 5 more brands', note: '5% on ten brands (Amazon, BookMyShow, Cult.fit, Flipkart, Myntra, Sony LIV, Swiggy, Tata CLiQ, Uber, Zomato), capped at 1,000 CashPoints a month; 1% elsewhere with its own 1,000 cap. ₹50 fee each time you redeem CashPoints.',
+      src: 'https://www.pickmycard.in/cards/hdfc-millennia'},
+    {id: 'amazon-icici', name: 'Amazon Pay ICICI', bank: 'ICICI Bank', unit: '%', type: 'cashback', invite: true,
+      rules: [{b: ['amazon'], r: p => p.prime ? 5 : 3}, {b: ['telecom', 'utilities'], r: 2}], base: 1,
+      none: ['fuel', 'rent', 'insurance'], fee: 0, join: 0, forex: 1.99,
+      best: '5% on Amazon for Prime members, no cap, no fee', note: 'Lifetime free. 5% on Amazon with Prime (3% without), 2% on bills paid through Amazon Pay, 1% elsewhere, as Amazon Pay balance. Now offered by invitation from Amazon.',
+      src: 'https://cardadvisor.in/cards/icici-amazon-pay'},
+    {id: 'flipkart-axis', name: 'Flipkart Axis Bank', bank: 'Axis Bank', unit: '%', type: 'cashback',
+      rules: [{b: ['flipkart'], r: 5, cap: 'fk'}, {b: ['travel'], r: 5, cap: 'ct'}], caps: {fk: 1333, ct: 1333}, base: 1,
+      none: ['fuel', 'rent', 'utilities', 'telecom', 'insurance', 'education'], fee: 500, join: 500, waiver: 350000, forex: 3.5,
+      best: '5% on Flipkart, 7.5% on Myntra', note: '5% on Flipkart and Cleartrip (flights and hotels booked there), 7.5% on Myntra, each capped at ₹4,000 a quarter; 1% elsewhere. Nothing on bills, fuel, insurance, rent or wallet loads.',
+      src: 'https://cardadvisor.in/cards/axis-flipkart'},
+    {id: 'swiggy-ornge', name: 'Swiggy HDFC ORNGE', bank: 'HDFC Bank', unit: '%', type: 'cashback',
+      rules: [{b: [['food', p => foodShare(p, 'swiggy')], ['grocApp', p => grocShare(p, 'instamart')], 'online', 'amazon', 'flipkart'], r: 5, cap: 's'}],
+      caps: {s: 1500, b: 1000}, base: 1, baseCap: 'b', none: ['fuel', 'rent', 'education'], fee: 500, join: 500, forex: 3.5,
+      best: '5% on Swiggy and select online brands', note: '5% on the Swiggy app (orders of ₹249+) and on select online brands, sharing one ₹1,500 monthly cap; 1% elsewhere. Comes with 12 months of Swiggy One.',
+      src: 'https://www.pickmycard.in/cards/hdfc-swiggy-ornge'},
+    {id: 'swiggy-blck', name: 'Swiggy HDFC BLCK', bank: 'HDFC Bank', unit: '%', type: 'cashback',
+      rules: [{b: [['food', p => foodShare(p, 'swiggy')], ['grocApp', p => grocShare(p, 'instamart')]], r: 10, cap: 'a'},
+        {b: ['online', 'amazon', 'flipkart'], r: 5, cap: 'b'}],
+      caps: {a: 1500, b: 1500, c: 500}, base: 1, baseCap: 'c', none: ['fuel', 'rent', 'education'], fee: 1000, join: 1000, forex: 3.5,
+      best: '10% on Swiggy, Instamart and Dineout', note: '10% on the Swiggy app (orders of ₹249+, capped ₹1,500 a month), 5% on select online brands (own ₹1,500 cap), 1% elsewhere (₹500 cap). No lounge access.',
+      src: 'https://www.pickmycard.in/cards/hdfc-swiggy-blck'},
+    {id: 'tata-neu-infinity', name: 'Tata Neu Infinity HDFC', bank: 'HDFC Bank', unit: '%', type: 'NeuCoins',
+      rules: [{b: [['grocApp', p => grocShare(p, 'bigbasket')]], r: 5}], base: 1.5,
+      none: ['fuel', 'rent'], fee: 1499, join: 1499, waiver: 300000, forex: 2,
+      lounge: {dom: 8, gate: {quarter: 50000}, intl: 4},
+      best: '5% on Tata brands (BigBasket, Croma, 1mg, Tata CLiQ), 1.5% everywhere incl. UPI', note: 'NeuCoins are worth ₹1 but only in the Tata Neu app (BigBasket, Croma, Tata CLiQ, 1mg, Westside, Air India). 1.5% on other spends; UPI earns up to 500 NeuCoins a month.',
+      src: 'https://www.pickmycard.in/cards/tata-neu-infinity-hdfc'},
+    {id: 'airtel-axis', name: 'Airtel Axis Bank', bank: 'Axis Bank', unit: '%', type: 'cashback', custom: 'airtel',
+      base: 1, none: ['fuel', 'rent', 'insurance', 'education'], fee: 500, join: 500, waiver: 200000, forex: 3.5,
+      best: '25% on Airtel bills, 10% on bills via Airtel Thanks', note: 'Since April 2026 the 25% on Airtel bills is capped at twice the 1% cashback you earn on other spends that month, and the 10% on other bills at once that; 10% back on Zomato and Blinkit up to ₹200 each a month (as partner credits); 1% elsewhere incl. UPI.',
+      src: 'https://www.pickmycard.in/cards/axis-airtel'},
+    {id: 'hsbc-live-plus', name: 'HSBC Live+', bank: 'HSBC', unit: '%', type: 'cashback',
+      rules: [{b: ['dining', 'food', 'grocApp', 'grocShop'], r: 10, cap: 'a'}], caps: {a: 1200}, base: 1.5,
+      none: ['fuel', 'rent'], fee: 999, join: 999, waiver: 200000, forex: 1.99, lounge: {dom: 2, intl: 1},
+      best: '10% on dining, food delivery and groceries', note: '10% on dining, food delivery and groceries, capped at ₹1,200 a month (from July 2026); 1.5% elsewhere.',
+      src: 'https://cardexpress.in/reviews/hsbc-live-plus'},
+    {id: 'sbi-simplyclick', name: 'SBI SimplyCLICK', bank: 'SBI Card', unit: 'pts', type: 'points', pv: {cash: 0.25, travel: 0.25},
+      rules: [{b: ONLINE, r: 5}], base: 1, none: ['fuel', 'rent'], fee: 499, join: 499, waiver: 100000, forex: 3.5,
+      best: '10X at partner brands, 5X on other online spends', note: '10X points at partner brands (about 2.5%), 5X on other online spends (1.25%, used here), 1X offline; 1 point = ₹0.25.',
+      src: 'https://cardadvisor.in/articles/best-online-shopping-credit-cards-india-2026'},
+    {id: 'bpcl-octane', name: 'BPCL SBI Card Octane', bank: 'SBI Card', unit: 'pts', type: 'points', pv: {cash: 0.25, travel: 0.25},
+      rules: [{b: [['fuel', p => p.fuelBrand === 'bpcl' ? 1 : 0]], r: 25, cap: 'f'}, {b: ['dining', 'grocShop', 'grocApp'], r: 10}],
+      caps: {f: 2500}, base: 1, none: ['rent'], fuelWaiver: 1, fee: 1499, join: 1499, waiver: 200000, forex: 3.5, lounge: {dom: 4},
+      best: 'Up to 7.25% at BPCL pumps', note: '25 points per ₹100 at BPCL pumps (6.25%, capped 2,500 points a cycle) plus the 1% surcharge waiver; 10 points per ₹100 on dining and groceries; 1 point elsewhere; 1 point = ₹0.25. Pick “BPCL” under fuel for this to count.',
+      src: 'https://cardexpress.in/best-fuel-credit-cards'},
+    {id: 'idfc-select', name: 'IDFC FIRST Select', bank: 'IDFC FIRST Bank', unit: 'pts', type: 'points', pv: {cash: 0.25, travel: 0.25},
+      tiers: [{upto: 20000, r: 3}, {r: 10}], low: ['utilities', 'telecom', 'insurance', 'education'], lowR: 3,
+      none: ['fuel', 'rent'], fee: 0, join: 0, forex: 0, intlR: 10, lounge: {dom: 4, gate: {month: 20000}},
+      best: 'Lifetime free, 0% forex, 2.5% once you spend ₹20,000 a month', note: 'Lifetime free. 3X points (0.75%) on the first ₹20,000 a month and 10X (2.5%) above that; bills and insurance stay at 3X; 1 point = ₹0.25. No mark-up abroad. One lounge visit a quarter after ₹20,000 spend the month before.',
+      src: 'https://cardexpress.in/reviews/idfc-first-select'},
+    {id: 'idfc-wealth', name: 'IDFC FIRST Wealth', bank: 'IDFC FIRST Bank', unit: 'pts', type: 'points', pv: {cash: 0.25, travel: 0.25},
+      tiers: [{upto: 20000, r: 3}, {r: 10}], low: ['utilities', 'telecom', 'insurance', 'education'], lowR: 3,
+      none: ['fuel', 'rent'], fee: 0, join: 0, forex: 0, intlR: 10, lounge: {dom: 4, intl: 4, gate: {month: 20000}},
+      best: 'Lifetime free premium card, 0% forex', note: 'Lifetime free; needs a higher income than Select. Same points as Select, plus international lounges and golf. One domestic and one international lounge visit a quarter after ₹20,000 spend the month before.',
+      src: 'https://cardexpress.in/reviews/idfc-wealth'},
+    {id: 'scapia', name: 'Scapia (Federal Bank)', bank: 'Federal Bank', unit: '%', type: 'Scapia coins', travelOnly: true,
+      rules: [{b: ['travel'], r: 4}], base: 2, intlR: 0,
+      none: ['fuel', 'rent', 'utilities', 'telecom', 'insurance', 'education'], fee: 0, join: 0, forex: 0, lounge: {dom: Infinity, gate: {month: 20000}},
+      best: 'Lifetime free, 0% forex, unlimited domestic lounges', note: 'Lifetime free. 2% back in Scapia coins (5 coins = ₹1) on spends, 4% on travel booked in the Scapia app; coins only pay for travel in the app. Nothing on spends abroad, bills or insurance. Unlimited domestic lounges in a month after ₹20,000 spend.',
+      src: 'https://www.pickmycard.in/cards/federal-scapia'},
+    {id: 'regalia-gold', name: 'HDFC Regalia Gold', bank: 'HDFC Bank', unit: 'pts', type: 'points', pv: {cash: 0.35, travel: 0.5},
+      rules: [{b: ['travel'], r: 12.5, cap: 'sb'}], caps: {sb: 4000}, base: 2.5,
+      none: ['fuel', 'rent', 'education'], fee: 2500, join: 2500, waiver: 400000, forex: 2,
+      milestones: [{per: 'quarter', spend: 150000, value: 1500}, {per: 'year', spend: 750000, value: 5000}],
+      lounge: {dom: 12, gate: {quarter: 60000}, intl: 6},
+      best: 'Points worth up to 6.25% on SmartBuy flights; quarterly vouchers', note: 'From May 2026: 5 points per ₹200; a point is worth ₹0.50 on SmartBuy flights and hotels, ₹0.35 on vouchers. 5X on SmartBuy flights. ₹1,500 voucher each quarter you spend ₹1.5 lakh, ₹5,000 flight voucher at ₹7.5 lakh a year. Domestic lounges need ₹60,000 spend the quarter before.',
+      src: 'https://cardadvisor.in/cards/hdfc-regalia-gold'},
+    {id: 'amex-mrcc', name: 'Amex Membership Rewards', bank: 'American Express', unit: 'pts', type: 'points', pv: {cash: 0.3, travel: 0.5},
+      base: 2, none: ['fuel', 'rent', 'insurance', 'utilities', 'telecom'], fee: 4500, join: 1000, waiver: 150000, halfWaiver: 90000, forex: 3.5,
+      milestones: [{per: 'month', spend: 6000, pts: 1000}, {per: 'month', spend: 20000, pts: 1000}],
+      best: '2,000 bonus points a month for steady spending', note: '1 point per ₹50; 1,000 bonus points for four ₹1,500+ payments in a month and 1,000 more at ₹20,000 in the month. Fee waived at ₹1.5 lakh a year (half at ₹90,000). Not accepted everywhere.',
+      src: 'https://cardadvisor.in/cards/amex-mrcc'},
+    {id: 'diners-black', name: 'HDFC Diners Club Black Metal', bank: 'HDFC Bank', unit: 'pts', type: 'points', pv: {cash: 0.3, travel: 1},
+      rules: [{b: ['travel'], r: 16.65, cap: 'sb'}], caps: {sb: 3333}, base: 3.33,
+      none: ['fuel', 'rent', 'education'], fee: 10000, join: 10000, waiver: 800000, forex: 2,
+      milestones: [{per: 'quarter', spend: 400000, pts: 10000}], lounge: {dom: Infinity, intl: Infinity},
+      best: '3.3% back on everything, unlimited lounges', note: '5 points per ₹150, worth ₹1 each on SmartBuy flights and hotels (₹0.30 as cash). 10,000 bonus points in a quarter you spend ₹4 lakh. Unlimited lounges worldwide. Diners isn’t accepted everywhere.',
+      src: 'https://cardadvisor.in/articles/hdfc-diners-club-black-metal-review-2026'},
+    {id: 'infinia', name: 'HDFC Infinia Metal', bank: 'HDFC Bank', unit: 'pts', type: 'points', pv: {cash: 0.3, travel: 1}, invite: true,
+      rules: [{b: ['travel'], r: 16.65, cap: 'sb'}], caps: {sb: 5000}, base: 3.33, renewalPts: 12500,
+      none: ['fuel', 'rent', 'education'], fee: 12500, join: 12500, waiver: 1000000, forex: 2, lounge: {dom: Infinity, intl: Infinity},
+      best: '3.3% on everything, unlimited Priority Pass', note: 'By invitation. 5 points per ₹150 worth ₹1 on SmartBuy travel; 12,500 points back each year the fee is charged. From FY 2026-27 HDFC expects ₹18 lakh a year of spend (or ₹50 lakh with the bank) to keep it.',
+      src: 'https://cardadvisor.in/articles/hdfc-infinia-credit-card-review-2026'},
+    {id: 'axis-atlas', name: 'Axis Atlas', bank: 'Axis Bank', unit: 'pts', type: 'miles', pv: {cash: 0.5, travel: 1}, closed: true,
+      rules: [{b: ['travel'], r: 5, cap: 'tr'}], caps: {tr: 10000}, base: 2,
+      none: ['fuel', 'rent', 'insurance', 'utilities', 'telecom', 'education'], fee: 5000, join: 5000, forex: 3.5,
+      milestones: [{per: 'year', spend: 300000, pts: 2500}, {per: 'year', spend: 750000, pts: 5000}, {per: 'year', spend: 1500000, pts: 10000}],
+      lounge: {dom: Infinity, intl: 4},
+      best: 'EDGE Miles for airline and hotel transfers', note: '2 EDGE Miles per ₹100, 5 on direct flight and hotel bookings; a mile is worth about ₹1 on Travel Edge. Milestone miles at ₹3, 7.5 and 15 lakh a year. No fee waiver. Reported closed to new applicants in 2026.',
+      src: 'https://cardexpress.in/cards/axis-atlas'},
+  ];
+  const BY = Object.fromEntries(LIST.map(c => [c.id, c]));
+
+  const sumB = (m, ks) => ks.reduce((s, k) => s + (m[k] || 0), 0);
+  // ₹ value of a card's reward amount (points → rupees for points cards)
+  const rupees = (c, amt, p) => c.unit === 'pts' ? amt * (c.pv[p.redeem] != null ? c.pv[p.redeem] : c.pv.cash) : amt;
+
+  // Rewards in one month on spend m (₹ per bucket). Returns {byBucket: {k: ₹}, total, capsHit: [group]}
+  function monthRewards(c, m, p){
+    const left = {...m}, by = {}, used = {}, hit = new Set(), none = new Set(c.none || []);
+    const pay = (k, amt) => { by[k] = (by[k] || 0) + amt; };
+    const capLeft = g => c.caps && c.caps[g] != null ? Math.max(0, c.caps[g] - (used[g] || 0)) : Infinity;
+    const take = (g, want) => { if(!g) return want; const got = Math.min(want, capLeft(g)); used[g] = (used[g] || 0) + got; if(got < want - 1e-9) hit.add(g); return got; };
+    // custom: Airtel Axis
+    if(c.custom === 'airtel'){
+      let base = 0;
+      for(const k of ALL){ if(none.has(k) || k === 'telecom' || k === 'utilities' || k === 'intl') continue; const a = (left[k] || 0) * c.base / 100; pay(k, a); base += a; left[k] = 0; }
+      const z = Math.min(200, (m.food || 0) * foodShare(p, 'zomato') * 0.10), b = Math.min(200, (m.grocApp || 0) * grocShare(p, 'blinkit') * 0.10);
+      if(z) pay('food', z); if(b) pay('grocApp', b);
+      if(p.airtel){ const t = Math.min((m.telecom || 0) * 0.25, 2 * base); pay('telecom', t); if(t < (m.telecom || 0) * 0.25 - 1e-9) hit.add('airtel'); }
+      const u = Math.min((m.utilities || 0) * 0.10, base); pay('utilities', u); if(u < (m.utilities || 0) * 0.10 - 1e-9) hit.add('bills');
+      return {by, total: Object.values(by).reduce((s, v) => s + v, 0), capsHit: [...hit]};
+    }
+    for(const rule of c.rules || []){
+      const rate = typeof rule.r === 'function' ? rule.r(p) : rule.r;
+      for(const e of rule.b){
+        const [k, sh] = Array.isArray(e) ? [e[0], e[1](p)] : [e, 1];
+        if(none.has(k) || !(left[k] > 0) || !(sh > 0)) continue;
+        const spend = left[k] * sh, want = spend * rate / 100, got = take(rule.cap, want);
+        pay(k, rupees(c, got, p));
+        // past the cap: either nothing more, or the rest falls to the base rate below
+        if(rule.over === 'zero' || got >= want - 1e-9) left[k] -= spend;
+        else left[k] -= spend * (got / want);
+      }
+    }
+    // base rate (with tiers on total monthly spend, for IDFC)
+    const rest = ALL.filter(k => k !== 'intl' && !none.has(k) && left[k] > 0);
+    if(c.tiers){
+      const low = new Set(c.low || []); let cum = 0;
+      for(const k of rest.filter(x => low.has(x))){ pay(k, rupees(c, left[k] * c.lowR / 100, p)); }
+      for(const k of rest.filter(x => !low.has(x))){
+        let amt = left[k], pts = 0;
+        for(const t of c.tiers){ const room = t.upto != null ? Math.max(0, t.upto - cum) : Infinity, part = Math.min(amt, room); pts += part * t.r / 100; cum += part; amt -= part; if(amt <= 0) break; }
+        pay(k, rupees(c, pts, p));
+      }
+    } else for(const k of rest){
+      const want = left[k] * c.base / 100, got = take(c.baseCap, want); pay(k, rupees(c, got, p));
+    }
+    if(c.fuelWaiver && m.fuel > 0) pay('fuel', Math.min(m.fuel, 4000 * 4) * c.fuelWaiver / 100);
+    // abroad: the card's international rate (or its base)
+    if(m.intl > 0){ const r = c.intlR != null ? c.intlR : c.base; pay('intl', rupees(c, m.intl * r / 100, p)); }
+    return {by, total: Object.values(by).reduce((s, v) => s + v, 0), capsHit: [...hit]};
+  }
+
+  // Spend that counts for fee waivers and milestones: everything the card rewards, rent and excluded spends left out
+  const countable = (c, m) => ALL.filter(k => k !== 'rent' && !(c.none || []).includes(k)).reduce((s, k) => s + (m[k] || 0), 0);
+
+  // Everything a card is worth in a year, as a breakdown. m: monthly spend by bucket.
+  function value(c, m, p){
+    p = {...DEF_PREFS, ...p};
+    const mr = monthRewards(c, m, p), rewards = mr.total * 12;
+    const monthSpend = countable(c, m), yearSpend = monthSpend * 12;
+    let milestones = 0;
+    for(const ms of c.milestones || []){
+      const n = ms.per === 'month' ? (monthSpend >= ms.spend ? 12 : 0) : ms.per === 'quarter' ? (monthSpend * 3 >= ms.spend ? 4 : 0) : (yearSpend >= ms.spend ? 1 : 0);
+      milestones += n * (ms.value != null ? ms.value : rupees(c, ms.pts, p));
+    }
+    // lounges you'd actually use, if the spend gate is met
+    let lounges = 0; const L = c.lounge;
+    if(L){
+      const gate = !L.gate || (L.gate.month ? monthSpend >= L.gate.month : L.gate.quarter ? monthSpend * 3 >= L.gate.quarter : true);
+      if(gate){ lounges += Math.min(p.loungeDom, L.dom || 0) * p.loungeDomValue; lounges += Math.min(p.loungeIntl, L.intl || 0) * p.loungeIntlValue; }
+    }
+    // fee with GST, unless waived; Infinia gives points back when it charges the fee
+    let fee = 0, waived = false;
+    if(c.fee > 0){
+      if(c.waiver && yearSpend >= c.waiver) waived = true;
+      else fee = (c.halfWaiver && yearSpend >= c.halfWaiver ? c.fee / 2 : c.fee) * 1.18;
+      if(fee && c.renewalPts) fee -= rupees(c, c.renewalPts, p);
+    }
+    const forex = (m.intl || 0) * 12 * (c.forex || 0) / 100 * 1.18;
+    const net = rewards + milestones + lounges - fee - forex;
+    const byYear = {}; for(const k in mr.by) byYear[k] = mr.by[k] * 12;
+    return {id: c.id, card: c, rewards, milestones, lounges, fee, waived, forex, net, byBucket: byYear, capsHit: mr.capsHit, yearSpend,
+      firstYearFee: c.join > 0 ? c.join * 1.18 : 0};
+  }
+
+  // Which cards to consider, from your preferences
+  function eligible(p, extra){
+    p = {...DEF_PREFS, ...p};
+    return LIST.concat(extra || []).filter(c => (!p.applyOnly || (!c.invite && !c.closed) || c.own) && (p.maxFee === 'any' || (c.fee || 0) <= +p.maxFee || c.own));
+  }
+  function rank(m, p, extra){ return eligible(p, extra).map(c => value(c, m, p)).sort((a, b) => b.net - a.net); }
+
+  // Best two cards together: each spend type goes to whichever card pays more on it, then fees, lounges and caps are
+  // worked out on what each card ends up with (lounges count once, from the better card).
+  function bestPair(m, p, extra){
+    p = {...DEF_PREFS, ...p};
+    const cards = eligible(p, extra), keys = ALL.filter(k => m[k] > 0);
+    if(cards.length < 2 || !keys.length) return null;
+    const split = (assign, A) => { const o = {}; for(const k of keys) if(assign[k] === A) o[k] = m[k]; return o; };
+    const pairValue = (a, b, assign) => {
+      const va = value(a, split(assign, a.id), {...p, loungeDom: 0, loungeIntl: 0}), vb = value(b, split(assign, b.id), {...p, loungeDom: 0, loungeIntl: 0});
+      // lounges: the better allowance of the two, gated on each card's own spend
+      const lv = c => value(c, split(assign, c.id), p).lounges;
+      return {va, vb, lounges: Math.max(lv(a), lv(b)), net: va.net + vb.net + Math.max(lv(a), lv(b))};
+    };
+    let best = null;
+    for(let i = 0; i < cards.length; i++) for(let j = i + 1; j < cards.length; j++){
+      const a = cards[i], b = cards[j], assign = {};
+      for(const k of keys){ const one = {[k]: m[k]}; assign[k] = monthRewards(a, one, p).total >= monthRewards(b, one, p).total ? a.id : b.id; }
+      let cur = pairValue(a, b, assign);
+      // a few rounds of moving one spend type across if that helps (caps and fee waivers can make it worth it)
+      for(let round = 0; round < 3; round++){
+        let improved = false;
+        for(const k of keys){ assign[k] = assign[k] === a.id ? b.id : a.id; const t = pairValue(a, b, assign); if(t.net > cur.net + 1){ cur = t; improved = true; } else assign[k] = assign[k] === a.id ? b.id : a.id; }
+        if(!improved) break;
+      }
+      if(!best || cur.net > best.net) best = {a, b, assign: {...assign}, ...cur};
+    }
+    return best;
+  }
+
+  // Monthly spend from categorised bank and card transactions (average of the last `months` full months).
+  // txns: [{date, amount (spend negative), desc, cat}]
+  function fromTransactions(txns, months, today){
+    months = months || 6;
+    const end = (today || new Date().toISOString().slice(0, 10)).slice(0, 7);
+    const ym = []; for(let i = 1; i <= months; i++){ const d = new Date(end + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() - i); ym.push(d.toISOString().slice(0, 7)); }
+    const inWin = new Set(ym), m = Object.fromEntries(ALL.map(k => [k, 0])), seen = new Set();
+    const t = s => String(s || '').toLowerCase();
+    let unmapped = 0;
+    for(const x of txns){
+      const mo = x.date.slice(0, 7); if(!inWin.has(mo) || !(x.amount < 0)) continue;
+      const a = -x.amount, d = t(x.desc + ' ' + (x.merchant || '')), c = x.cat; let k = null;
+      if(c === 'Groceries') k = /blinkit|blink commerce|instamart|swiggy|zepto|kiranakart|bigbasket|bbnow|bbdaily|innovative retail|jiomart|dunzo/.test(d) ? 'grocApp' : 'grocShop';
+      else if(c === 'Food & Dining') k = /zomato|eternal|swiggy|bundl/.test(d) ? 'food' : 'dining';
+      else if(c === 'Shopping') k = /amazon/.test(d) ? 'amazon' : /flipkart|myntra/.test(d) ? 'flipkart' : 'online';
+      else if(c === 'Subscriptions & Fun') k = 'online';
+      else if(c === 'Travel') k = /railway|irctc|bus|redbus/.test(d) ? 'online' : 'travel';
+      else if(c === 'Transport & Fuel') k = /petrol|fuel|bpcl|hpcl|iocl|indian oil|bharat petroleum|hindustan petroleum|filling|service station|shell/.test(d) ? 'fuel' : /uber|ola|ani technologies|rapido|roppen/.test(d) ? 'online' : 'offline';
+      else if(c === 'Bills & Utilities') k = /jio|airtel|vodafone|vi |bsnl|broadband|dth|tata play|act fibernet|hathway/.test(d) ? 'telecom' : 'utilities';
+      else if(c === 'Rent & Housing') k = 'rent';
+      else if(c === 'Insurance') k = 'insurance';
+      else if(c === 'Education') k = 'education';
+      else if(['Medical', 'Fitness', 'Personal Care', 'Local Shops & Merchants', 'Other'].includes(c)) k = 'offline';
+      if(!k){ unmapped += a; continue; }
+      m[k] += a; seen.add(mo);
+    }
+    const n = Math.max(1, seen.size);
+    for(const k of ALL) m[k] = Math.round(m[k] / n / 100) * 100;
+    return {monthly: m, months: seen.size, unmapped: Math.round(unmapped / n)};
+  }
+
+  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, monthRewards, value, rank, bestPair, fromTransactions, eligible};
+})();
+if(typeof module !== 'undefined') module.exports = CARDS;
