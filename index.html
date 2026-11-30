@@ -441,6 +441,8 @@ td.desc{cursor:pointer}
 .cd-pay.bill{color:var(--good)}
 .cd-close{background:var(--surface-2);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:13.5px}.cd-close h3{margin:0 0 4px;font-size:14px}.cd-close p{margin:4px 0}
 .cd-ok{margin:10px 0 0}
+.cd-add .cd-pay{margin:0 0 0 4px}.cd-fees{color:var(--muted)!important;font-size:12px!important}
+.cd-wallet{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:var(--text);color:var(--surface);font-size:13.5px}
 .cd-use{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:10px}
 .cd-use td{padding:9px 0;border-top:1px solid var(--border);vertical-align:top}
 .cd-use td:first-child{width:42%;padding-right:12px}
@@ -3014,6 +3016,32 @@ const CARDS = (() => {
     return {steps, plan: cur};
   }
 
+  // New cards worth adding to the ones you hold: greedily add the card that raises the yearly total most (its fee
+  // counted), up to maxAdd cards, while each adds at least minGain a year.
+  function additions(held, m, p, extra, maxAdd, minGain){
+    p = {...DEF_PREFS, ...p}; maxAdd = maxAdd || 2; minGain = minGain == null ? 500 : minGain;
+    const keys = ALL.filter(k => m[k] > 0), ids = new Set(held.map(c => c.id));
+    const all = eligible(p, extra).filter(c => !ids.has(c.id) && !c.own);
+    if(!keys.length || !all.length) return {steps: [], plan: held.length ? plan(held, m, p) : null};
+    const solo = all.map(c => ({c, v: value(c, m, p).net})).sort((a, b) => b.v - a.v);
+    const pool = new Set(solo.slice(0, 12).map(x => x.c));
+    for(const k of keys){ const one = {[k]: m[k]}; all.map(c => ({c, v: monthRewards(c, one, p).total})).filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 3).forEach(x => pool.add(x.c)); }
+    const cand = [...pool];
+    let set = held.slice(), cur = set.length ? plan(set, m, p, true).net : 0;
+    const steps = [];
+    while(steps.length < maxAdd){
+      let best = null, bv = cur;
+      for(const c of cand){ if(set.includes(c)) continue; const v = plan(set.concat(c), m, p, true).net; if(v > bv){ bv = v; best = c; } }
+      if(!best || bv - cur < minGain) break;
+      set = set.concat(best);
+      const before = steps.length ? steps[steps.length - 1].netAfter : (held.length ? plan(held, m, p).net : 0);
+      const pl = plan(set, m, p);
+      steps.push({card: best, gain: pl.net - before, netAfter: pl.net, plan: pl});
+      cur = bv;
+    }
+    return {steps, plan: steps.length ? steps[steps.length - 1].plan : (held.length ? plan(held, m, p) : null)};
+  }
+
   // Monthly spend from categorised bank and card transactions: the last `months` full calendar months, clipped to the
   // days your statements actually cover, divided by that many days (so a statement starting on the 15th counts as
   // half a month, not a whole one). Refunds are taken off the spend they reverse when it's clear which one that is.
@@ -3083,7 +3111,7 @@ const CARDS = (() => {
       card: cover.card && cover.bank ? {from: iso(cover.card.from), to: iso(cover.card.to), months: Math.round(cover.card.mo * 10) / 10} : null};
   }
 
-  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, PAY, monthRewards, value, rank, bestPair, bestSet, plan, prune, fromTransactions, eligible};
+  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, PAY, monthRewards, value, rank, bestPair, bestSet, plan, prune, additions, fromTransactions, eligible};
 })();
 if(typeof module !== 'undefined') module.exports = CARDS;
 </script>
@@ -6030,8 +6058,16 @@ function cdOwnCards(){
     none: ['rent', 'fuel'], fee: +o.fee || 0, join: 0, forex: 3.5, best: `${+o.rate}% on everything`, note: 'Your own card, as you entered it: one rate on everything except rent and fuel, 3.5% mark-up abroad.'}));
 }
 const cdPay = c => { const t = CARDS.PAY[c.pay] || CARDS.PAY.bill; return `<span class="cd-pay ${c.pay || 'bill'}" title="${esc(c.payWhere || t.n)}">${t.e} ${esc(c.payWhere || t.n)}</span>`; };
+const cdShort = v => v >= 100000 ? '₹' + (Math.round(v / 10000) / 10) + ' lakh' : '₹' + Math.round(v).toLocaleString('en-IN');
+// joining fee, annual fee and the spend that waives it (before 18% GST)
+const cdFees = c => {
+  if(!(c.fee > 0) && !(c.join > 0)) return 'Lifetime free';
+  const parts = [`Joining ${c.join > 0 ? cdShort(c.join) : 'free'}`, `Annual ${c.fee > 0 ? cdShort(c.fee) : 'free'}`];
+  let w = c.fee > 0 ? (c.waiver ? `waived at ${cdShort(c.waiver)} spend a year${c.halfWaiver ? ` (half at ${cdShort(c.halfWaiver)})` : ''}` : c.renewalPts ? 'no waiver; points back each year' : 'no waiver') : '';
+  return parts.join(' · ') + ' + GST' + (w ? ' · ' + w : '');
+};
 const cdMoney = v => (v < 0 ? '−' : '') + '₹' + Math.round(Math.abs(v)).toLocaleString('en-IN');
-let cdTimer = null, cdSetMemo = null;
+let cdTimer = null, cdSetMemo = null, cdAddMemo = null;
 function renderCards(){
   if(!S.cd) S.cd = {m: null, prefs: {}, own: []};
   if(!S.cd.mine) S.cd.mine = [];
@@ -6063,9 +6099,9 @@ function renderCards(){
     <div class="cd-pref"><span class="lbl">Fuel mostly at</span>${seg('fuelBrand', [['bpcl', 'BPCL'], ['hpcl', 'HPCL'], ['other', 'Others']])}</div>
     <div class="cd-pref"><span class="lbl">Airtel mobile or broadband?</span>${seg('airtel', [[true, 'Yes'], [false, 'No']])}</div>
     <div class="cd-pref"><span class="lbl">Lounge visits a year</span><label>in India <input type="number" min="0" max="50" data-cdn="loungeDom" value="${P.loungeDom}"></label><label>abroad <input type="number" min="0" max="50" data-cdn="loungeIntl" value="${P.loungeIntl}"></label></div>
-    <div class="cd-pref cd-only-find"><span class="lbl">Yearly fee up to</span>${seg('maxFee', [['0', 'Free only'], ['1000', '₹1,000'], ['2500', '₹2,500'], ['5000', '₹5,000'], ['any', 'Any']])}</div>
-    <div class="cd-pref cd-only-find"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-cdc="applyOnly" ${P.applyOnly ? 'checked' : ''}> Only cards open to apply for (hides invite-only and closed cards)</label></div>
-    <div class="cd-pref cd-only-find"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-cdc="cashOnly" ${P.cashOnly ? 'checked' : ''}> Only real cashback (💵 taken off your bill or 🧾 claimed against it; no store coins or points)</label></div>
+    <div class="cd-pref"><span class="lbl">${S.cd.mode === 'mine' ? 'New cards: yearly fee up to' : 'Yearly fee up to'}</span>${seg('maxFee', [['0', 'Free only'], ['1000', '₹1,000'], ['2500', '₹2,500'], ['5000', '₹5,000'], ['any', 'Any']])}</div>
+    <div class="cd-pref"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-cdc="applyOnly" ${P.applyOnly ? 'checked' : ''}> Only cards open to apply for (hides invite-only and closed cards)</label></div>
+    <div class="cd-pref"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-cdc="cashOnly" ${P.cashOnly ? 'checked' : ''}> Only real cashback (💵 taken off your bill or 🧾 claimed against it; no store coins or points)</label></div>
     <p class="hint" style="margin:0 0 6px">💵 off your bill automatically · 🧾 cash you claim against your bill · 🪙 coins for one shop or app (Tata Neu, IRCTC, Amazon Pay, Scapia) · ⭐ points, worth more on flights and hotels.</p><p class="hint" style="margin:0">A lounge visit is counted as ₹${P.loungeDomValue} in India and ₹${P.loungeIntlValue} abroad, and only up to the visits you’d use.</p>`;
   cdResults();
 }
@@ -6106,7 +6142,7 @@ function cdResults(){
         <p style="margin:8px 0 0;font-size:13px">${esc(c.note || '')}</p>
         ${c.src ? `<p class="hint" style="margin:6px 0 0">Checked ${dShort(CARDS.CHECKED)} · <a href="${c.src}" target="_blank" rel="noopener">source</a> · confirm on ${esc(c.bank)}’s site before applying</p>` : ''}
 </div>` : '';
-    return `<div class="cd-row"><div class="cd-head" data-cdopen="${c.id}"><span class="cd-rank">${i + 1}</span><div class="cd-name">${esc(c.name)}${tags}<span class="s">${esc(c.best || '')}</span>${cdPay(c)}</div>
+    return `<div class="cd-row"><div class="cd-head" data-cdopen="${c.id}"><span class="cd-rank">${i + 1}</span><div class="cd-name">${esc(c.name)}${tags}<span class="s">${esc(c.best || '')}</span><span class="s cd-fees">${esc(cdFees(c))}</span>${cdPay(c)}</div>
       <div class="cd-net" style="color:${v.net < 0 ? 'var(--bad)' : 'inherit'}">${cdMoney(v.net)}<span class="s">a year ${open ? '▴' : '▾'}</span></div></div>${det}</div>`;
   }).join('');
   cdFoot();
@@ -6129,8 +6165,18 @@ function cdPlan(){
       ${pr.steps.map(st => `<p><b>${esc(st.card.name)}</b>: closing it leaves you <b>${cdMoney(st.gain)}</b> a year better off. ${st.rewards > 0.5 ? `Its ${cdMoney(st.fee)} fee is more than the ${cdMoney(Math.max(0, st.fee - st.gain))} extra it earns over your other cards, which would pick up most of its ${cdMoney(st.rewards)} of rewards.` : `Your other cards cover all your spending better, so its ${cdMoney(st.fee)} fee buys you nothing.`}</p>`).join('')}
       <p class="hint" style="margin:6px 0 0">With ${pr.steps.length === 1 ? 'it' : 'them'} closed your cards are worth ${cdMoney(pr.plan.net)} a year, up from ${cdMoney(r.net)}. Before closing, ask the bank to switch it to a free card instead: you keep the card’s age and credit limit, which helps your credit score. Use up its points first, and check whether a spend-based fee waiver is close.</p></div>`
     : held.length > 1 ? `<p class="hint cd-ok">✅ Every fee you pay earns its keep: closing any one card would cost you more in rewards than it saves.</p>` : '';
+  // new cards worth adding, on top of the cards kept after closing
+  const kept = held.filter(c => !pr.steps.some(st => st.card === c));
+  const keyA = JSON.stringify([m, P, kept.map(c => c.id), own.map(c => [c.base, c.fee])]);
+  if(!cdAddMemo || cdAddMemo.key !== keyA) cdAddMemo = {key: keyA, r: CARDS.additions(kept, m, P, own, 2, 500)};
+  const ad = cdAddMemo.r, bn = k => (CARDS.BUCKETS.find(b => b.k === k) || {}).n;
+  const addHtml = ad.steps.length ? `<div class="cd-close cd-add"><h3>➕ Worth adding</h3>
+      ${ad.steps.map(st => { const pc = ad.plan.per.find(x => x.card === st.card), uses = ad.plan.buckets.filter(b => b.parts[0] && b.parts[0].card === st.card && b.parts[0].reward > 0.5).map(b => bn(b.k));
+        return `<p><b>${esc(st.card.name)}</b> ${cdPay(st.card)}: <b>+${cdMoney(st.gain)}</b> a year after its fee${uses.length ? `, used for ${uses.map(esc).join(', ')}` : ''}.<span class="s cd-fees" style="display:block">${esc(cdFees(st.card))}${st.card.join > 0 ? ` · first year ${cdMoney(st.card.join * 1.18)} incl. GST` : ''}${pc && pc.v.waived ? ' · this plan’s spending waives the annual fee' : ''}</span></p>`; }).join('')}</div>` : '';
+  const after = ad.plan ? ad.plan.net : (pr.plan ? pr.plan.net : r.net);
+  const sumHtml = (pr.steps.length || ad.steps.length) ? `<p class="cd-wallet">${[pr.steps.length ? `close ${pr.steps.map(st => esc(st.card.name)).join(' and ')}` : '', ad.steps.length ? `add ${ad.steps.map(st => esc(st.card.name)).join(' and ')}` : ''].filter(Boolean).join(', ').replace(/^./, x => x.toUpperCase())}: your cards would be worth <b>${cdMoney(after)}</b> a year, up from ${cdMoney(r.net)} (<b>+${cdMoney(after - r.net)}</b>).</p>` : '';
   const idleHtml = idle.length ? `<p class="hint" style="margin:8px 0 0">${idle.map(c => esc(c.name)).join(', ')} ${idle.length === 1 ? 'isn’t' : 'aren’t'} needed for your spending, but ${idle.length === 1 ? 'it’s' : 'they’re'} free to keep: an old card left open helps your credit score.</p>` : '';
-  $('cdPlan').innerHTML = `<h2 style="margin:0">🧭 Use this card for…</h2>` + closeHtml + idleHtml + cdPlanBody(r, total, held, 'plan',
+  $('cdPlan').innerHTML = `<h2 style="margin:0">🧭 Your cards</h2>` + sumHtml + closeHtml + addHtml + idleHtml + `<h3 style="margin:18px 0 0;font-size:14px">Use this card for… (the cards you have now)</h3>` + cdPlanBody(r, total, held, 'plan',
     `${held.length > 1 ? (gain > 50 ? `This split gets you <b>${cdMoney(gain)}</b> a year more than putting everything on ${esc(r.single.card.name)}.` : `Putting everything on ${esc(r.single.card.name)} does just as well.`) : ''} Fees of all your cards are counted, since you pay them either way.`);
 }
 function cdPlanBody(r, total, held, ns, lead){
@@ -6161,7 +6207,7 @@ function cdPlanBody(r, total, held, ns, lead){
         <tr><td><b>Net, after fees</b></td><td><b>${cdMoney(v.net)}</b></td></tr></table>
         ${v.capsHit.length ? '<p class="hint" style="margin:6px 0 0">Reaches a monthly cap with this plan; the rest goes to your other cards.</p>' : ''}
         <p style="margin:8px 0 0;font-size:13px">${esc(c.note || '')}</p></div>` : '';
-    return `<div class="cd-row"><div class="cd-head" data-cdpo="${ns}:${c.id}" style="grid-template-columns:1fr auto"><div class="cd-name">${esc(c.name)}<span class="s">${x.spend ? `${cdMoney(x.spend)} a month on it` : 'Not needed for your spending'} · ${feeTxt}</span>${cdPay(c)}</div>
+    return `<div class="cd-row"><div class="cd-head" data-cdpo="${ns}:${c.id}" style="grid-template-columns:1fr auto"><div class="cd-name">${esc(c.name)}<span class="s">${x.spend ? `${cdMoney(x.spend)} a month on it` : 'Not needed for your spending'} · ${feeTxt}</span><span class="s cd-fees">${esc(cdFees(c))}</span>${cdPay(c)}</div>
       <div class="cd-net">${cdMoney(v.rewards)}<span class="s">cashback a year ${open ? '▴' : '▾'}</span></div></div>${det}</div>`;
   }).join('');
   return `${sum}

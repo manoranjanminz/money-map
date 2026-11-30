@@ -148,3 +148,12 @@ test('cards worth closing: a fee card that adds little over the others is sugges
   r.steps.forEach(x => assert.ok(x.gain >= 200));
   assert.ok(r.plan.net >= C.plan(held, M({amazon: 6000, food: 2000, offline: 5000}), {}).net);
 });
+
+test('worth adding: suggests a new card that pays for itself, never one you hold', () => {
+  const held = [C.BY['idfc-millennia']];
+  const m = M({amazon: 5000, food: 4000, grocApp: 4000, offline: 8000});
+  const r = C.additions(held, m, {}, [], 2, 500);
+  assert.ok(r.steps.length >= 1);
+  assert.ok(r.steps.every(st => st.gain >= 400 && st.card.id !== 'idfc-millennia'));
+  assert.ok(r.plan.net > C.plan(held, m, {}).net);
+});

@@ -442,6 +442,32 @@ const CARDS = (() => {
     return {steps, plan: cur};
   }
 
+  // New cards worth adding to the ones you hold: greedily add the card that raises the yearly total most (its fee
+  // counted), up to maxAdd cards, while each adds at least minGain a year.
+  function additions(held, m, p, extra, maxAdd, minGain){
+    p = {...DEF_PREFS, ...p}; maxAdd = maxAdd || 2; minGain = minGain == null ? 500 : minGain;
+    const keys = ALL.filter(k => m[k] > 0), ids = new Set(held.map(c => c.id));
+    const all = eligible(p, extra).filter(c => !ids.has(c.id) && !c.own);
+    if(!keys.length || !all.length) return {steps: [], plan: held.length ? plan(held, m, p) : null};
+    const solo = all.map(c => ({c, v: value(c, m, p).net})).sort((a, b) => b.v - a.v);
+    const pool = new Set(solo.slice(0, 12).map(x => x.c));
+    for(const k of keys){ const one = {[k]: m[k]}; all.map(c => ({c, v: monthRewards(c, one, p).total})).filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 3).forEach(x => pool.add(x.c)); }
+    const cand = [...pool];
+    let set = held.slice(), cur = set.length ? plan(set, m, p, true).net : 0;
+    const steps = [];
+    while(steps.length < maxAdd){
+      let best = null, bv = cur;
+      for(const c of cand){ if(set.includes(c)) continue; const v = plan(set.concat(c), m, p, true).net; if(v > bv){ bv = v; best = c; } }
+      if(!best || bv - cur < minGain) break;
+      set = set.concat(best);
+      const before = steps.length ? steps[steps.length - 1].netAfter : (held.length ? plan(held, m, p).net : 0);
+      const pl = plan(set, m, p);
+      steps.push({card: best, gain: pl.net - before, netAfter: pl.net, plan: pl});
+      cur = bv;
+    }
+    return {steps, plan: steps.length ? steps[steps.length - 1].plan : (held.length ? plan(held, m, p) : null)};
+  }
+
   // Monthly spend from categorised bank and card transactions: the last `months` full calendar months, clipped to the
   // days your statements actually cover, divided by that many days (so a statement starting on the 15th counts as
   // half a month, not a whole one). Refunds are taken off the spend they reverse when it's clear which one that is.
@@ -511,6 +537,6 @@ const CARDS = (() => {
       card: cover.card && cover.bank ? {from: iso(cover.card.from), to: iso(cover.card.to), months: Math.round(cover.card.mo * 10) / 10} : null};
   }
 
-  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, PAY, monthRewards, value, rank, bestPair, bestSet, plan, prune, fromTransactions, eligible};
+  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, PAY, monthRewards, value, rank, bestPair, bestSet, plan, prune, additions, fromTransactions, eligible};
 })();
 if(typeof module !== 'undefined') module.exports = CARDS;
