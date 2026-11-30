@@ -424,6 +424,13 @@ td.desc{cursor:pointer}
 .cd-pick button{font:inherit;font-size:13px;padding:6px 10px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);cursor:pointer}
 .cd-pick button.on{background:var(--text);color:var(--surface);border-color:var(--text)}
 .cd-pick button .x{margin-left:6px;opacity:.7}
+.cd-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+@media (max-width:560px){.cd-sum{grid-template-columns:1fr 1fr}}
+.cd-sum > div{background:var(--surface-2);border-radius:10px;padding:10px 12px}
+.cd-sum .l{font-size:12px;color:var(--text-2)}
+.cd-sum .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+.cd-sum .s{font-size:11.5px;color:var(--muted)}
+.cd-sum .main{background:var(--text);color:var(--surface)}.cd-sum .main .l,.cd-sum .main .s{color:inherit;opacity:.75}
 .cd-use{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:10px}
 .cd-use td{padding:9px 0;border-top:1px solid var(--border);vertical-align:top}
 .cd-use td:first-child{width:42%;padding-right:12px}
@@ -5944,22 +5951,31 @@ function cdPlan(){
     return `<tr><td>${bname(b.k).e} ${esc(bname(b.k).n)}<span class="r" style="display:block">${cdMoney(b.spend)} a month</span></td><td>${how}<span class="r" style="display:block">earns ${cdMoney(b.parts.reduce((s, x) => s + x.reward, 0))} a year</span></td></tr>`;
   }).join('');
   const gain = r.net - r.single.net;
+  const cash = r.per.reduce((s, x) => s + x.v.rewards, 0), miles = r.per.reduce((s, x) => s + x.v.milestones, 0), fees = r.per.reduce((s, x) => s + x.v.fee + x.v.forex, 0);
+  const pts = held.some(c => c.unit === 'pts');
+  const sum = `<div class="cd-sum">
+      <div class="main"><div class="l">Total cashback${pts ? ' & points' : ''}</div><div class="v">${cdMoney(cash)}</div><div class="s">a year · ${cdMoney(cash / 12)} a month</div></div>
+      <div><div class="l">Back on your spend</div><div class="v">${(Math.round(cash / (total * 12) * 1000) / 10).toFixed(1)}%</div><div class="s">of ${cdMoney(total * 12)} a year</div></div>
+      <div><div class="l">Fees${r.per.some(x => x.v.forex) ? ' & mark-up' : ''}</div><div class="v">${fees ? '−' + cdMoney(fees) : '₹0'}</div><div class="s">${fees ? 'a year, with GST' : 'all waived or free'}</div></div>
+      <div><div class="l">Net gain</div><div class="v">${cdMoney(r.net)}</div><div class="s">${[miles ? `incl. ${cdMoney(miles)} milestones` : '', r.lounges ? `${cdMoney(r.lounges)} lounges` : ''].filter(Boolean).join(', ') || 'a year, after fees'}</div></div></div>`;
   const cardsHtml = r.per.slice().sort((a, b) => b.spend - a.spend).map(x => {
     const c = x.card, v = x.v, open = S.cdOpen['plan:' + c.id];
     const feeTxt = !c.fee ? 'No fee' : v.waived ? `Fee waived (${cdMoney(v.yearSpend)} a year on it, over ${cdMoney(c.waiver)})` : c.waiver ? `Fee ${cdMoney(v.fee)}: waived at ${cdMoney(c.waiver)} a year, this plan puts ${cdMoney(v.yearSpend)} on it` : `Fee ${cdMoney(v.fee)} (no waiver)`;
     const det = open ? `<div class="cd-det"><table>
         ${Object.entries(v.byBucket).filter(([, y]) => y > 0.5).sort((a, b) => b[1] - a[1]).map(([k, y]) => `<tr><td>${esc(bname(k).n || k)}</td><td>+${cdMoney(y)}</td></tr>`).join('')}
+        <tr><td><b>Cashback a year</b></td><td><b>${cdMoney(v.rewards)}</b></td></tr>
         ${v.milestones ? `<tr><td>Milestone bonuses</td><td>+${cdMoney(v.milestones)}</td></tr>` : ''}
         ${c.fee ? `<tr><td>Yearly fee</td><td>${v.fee ? '−' + cdMoney(v.fee) : '₹0'}</td></tr>` : ''}
         ${v.forex ? `<tr><td>${c.forex}% mark-up abroad, with GST</td><td>−${cdMoney(v.forex)}</td></tr>` : ''}
-        <tr><td><b>This card, a year</b></td><td><b>${cdMoney(v.net)}</b></td></tr></table>
+        <tr><td><b>Net, after fees</b></td><td><b>${cdMoney(v.net)}</b></td></tr></table>
         ${v.capsHit.length ? '<p class="hint" style="margin:6px 0 0">Reaches a monthly cap with this plan; the rest goes to your other cards.</p>' : ''}
         <p style="margin:8px 0 0;font-size:13px">${esc(c.note || '')}</p></div>` : '';
     return `<div class="cd-row"><div class="cd-head" data-cdpo="${c.id}" style="grid-template-columns:1fr auto"><div class="cd-name">${esc(c.name)}<span class="s">${x.spend ? `${cdMoney(x.spend)} a month on it` : 'Not needed for your spending'} · ${feeTxt}</span></div>
-      <div class="cd-net" style="color:${v.net < 0 ? 'var(--bad)' : 'inherit'}">${cdMoney(v.net)}<span class="s">a year ${open ? '▴' : '▾'}</span></div></div>${det}</div>`;
+      <div class="cd-net">${cdMoney(v.rewards)}<span class="s">cashback a year ${open ? '▴' : '▾'}</span></div></div>${det}</div>`;
   }).join('');
   $('cdPlan').innerHTML = `<h2 style="margin:0">🧭 Use this card for…</h2>
-    <p class="sub" style="margin:6px 0 0">Worth <b>${cdMoney(r.net)}</b> a year on ${cdMoney(total)} a month${held.length > 1 ? (gain > 50 ? `, <b>${cdMoney(gain)}</b> more than putting everything on ${esc(r.single.card.name)}` : `; putting everything on ${esc(r.single.card.name)} does just as well`) : ''}. Fees of all your cards are counted${r.lounges ? `, plus ${cdMoney(r.lounges)} of lounge visits you’d use` : ''}.</p>
+    ${sum}
+    <p class="sub" style="margin:10px 0 0">${held.length > 1 ? (gain > 50 ? `This split gets you <b>${cdMoney(gain)}</b> a year more than putting everything on ${esc(r.single.card.name)}.` : `Putting everything on ${esc(r.single.card.name)} does just as well.`) : ''} Fees of all your cards are counted, since you pay them either way.${pts ? ' Points are valued by how you redeem them (set under “Rewards as”).' : ''}</p>
     ${rows ? `<table class="cd-use">${rows}</table>` : ''}
     ${r.unrewarded.length ? `<p class="hint" style="margin:10px 0 0">None of your cards earn on ${r.unrewarded.map(k => esc(bname(k).n)).join(', ')}; pay those however suits you.</p>` : ''}
     <h3 style="margin:18px 0 4px;font-size:14px">Each card with this plan</h3>${cardsHtml}`;
