@@ -451,22 +451,42 @@ const CARDS = (() => {
     const t0 = d => Date.parse(d.slice(0, 10) + 'T00:00:00Z');
     const cur = (today || new Date().toISOString().slice(0, 10)).slice(0, 7) + '-01';
     const winEnd = t0(cur) - DAY, ws = new Date(t0(cur)); ws.setUTCMonth(ws.getUTCMonth() - months);
-    const dates = txns.map(x => t0(x.date)).filter(isFinite);
     const m = Object.fromEntries(ALL.map(k => [k, 0]));
-    if(!dates.length) return {monthly: m, months: 0, unmapped: 0, refunds: 0, from: null, to: null};
-    // the days your statements cover, inside the window (or, with nothing before this month, what there is)
-    let from = Math.max(ws.getTime(), Math.min(...dates)), to = Math.min(winEnd, Math.max(...dates));
-    if(to < from){ from = Math.min(...dates); to = Math.max(...dates); }
-    const span = (to - from) / DAY + 1, mo = span / MONTH_DAYS;
-    let unmapped = 0, refunds = 0;
-    for(const x of txns){
-      const t = t0(x.date); if(!(t >= from && t <= to)) continue;
-      if(x.amount < 0){ const k = bucketOf(x); if(k) m[k] += -x.amount; else unmapped += -x.amount; }
-      else if(x.amount > 0 && x.cat === 'Refunds & Cashback'){ const k = refundOf(x); if(k){ m[k] -= x.amount; refunds += x.amount; } }
+    const ok = txns.filter(x => isFinite(t0(x.date || '')));
+    if(!ok.length) return {monthly: m, months: 0, unmapped: 0, refunds: 0, from: null, to: null, byCat: []};
+    // bank and card statements can cover different stretches, so each is averaged over its own days
+    const groups = {};
+    for(const x of ok){ const g = x.src === 'card' ? 'card' : 'bank'; (groups[g] = groups[g] || []).push(x); }
+    const cover = {}, cats = {};
+    let unmapped = 0, refunds = 0, mainFrom = null, mainTo = null;
+    for(const [g, L] of Object.entries(groups)){
+      const ds = L.map(x => t0(x.date));
+      let from = Math.max(ws.getTime(), Math.min(...ds)), to = Math.min(winEnd, Math.max(...ds));
+      if(to < from){ from = Math.min(...ds); to = Math.max(...ds); }
+      const mo = ((to - from) / DAY + 1) / MONTH_DAYS;
+      cover[g] = {from, to, mo};
+      if(mainFrom == null || from < mainFrom) mainFrom = from;
+      if(mainTo == null || to > mainTo) mainTo = to;
+      for(const x of L){
+        const t = t0(x.date); if(!(t >= from && t <= to)) continue;
+        if(x.amount < 0){
+          let k = x.cash ? null : bucketOf(x);
+          if(!k && !x.cash && x.custom) k = refundOf(x) || 'offline';   // spending categories you made yourself
+          const c = cats[x.cat || 'Other'] = cats[x.cat || 'Other'] || {cat: x.cat || 'Other', amt: 0, ks: {}, cash: 0};
+          c.amt += -x.amount / mo;
+          if(k){ m[k] += -x.amount / mo; c.ks[k] = (c.ks[k] || 0) + -x.amount / mo; }
+          else { unmapped += -x.amount / mo; if(x.cash) c.cash += -x.amount / mo; }
+        } else if(x.amount > 0 && x.cat === 'Refunds & Cashback'){
+          const k = refundOf(x); if(k){ m[k] -= x.amount / mo; refunds += x.amount / mo; }
+        }
+      }
     }
-    for(const k of ALL) m[k] = Math.max(0, Math.round(m[k] / mo / 100) * 100);
+    for(const k of ALL) m[k] = Math.max(0, Math.round(m[k] / 100) * 100);
     const iso = v => new Date(v).toISOString().slice(0, 10);
-    return {monthly: m, months: Math.round(mo * 10) / 10, unmapped: Math.round(unmapped / mo), refunds: Math.round(refunds / mo), from: iso(from), to: iso(to)};
+    const byCat = Object.values(cats).map(c => ({cat: c.cat, amt: Math.round(c.amt), ks: Object.keys(c.ks).sort((a, b) => c.ks[b] - c.ks[a]), cash: Math.round(c.cash)})).sort((a, b) => b.amt - a.amt);
+    const main = cover.bank || cover.card;
+    return {monthly: m, months: Math.round(main.mo * 10) / 10, unmapped: Math.round(unmapped), refunds: Math.round(refunds), from: iso(mainFrom), to: iso(mainTo), byCat,
+      card: cover.card && cover.bank ? {from: iso(cover.card.from), to: iso(cover.card.to), months: Math.round(cover.card.mo * 10) / 10} : null};
   }
 
   return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, monthRewards, value, rank, bestPair, bestSet, plan, fromTransactions, eligible};

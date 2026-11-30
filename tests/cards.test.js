@@ -113,3 +113,21 @@ test('best set: each extra card adds at least the minimum, and the plan uses eve
   assert.ok(sets.some(s => s.cards.some(c => c.id.startsWith('irctc'))), 'train tickets bring in an IRCTC card');
   assert.deepStrictEqual(C.bestSet(M({}), {}), []);
 });
+
+test('monthly spend: a card statement covering fewer months is averaged over its own months', () => {
+  const tx = [
+    {date: '2026-08-01', amount: -500, desc: 'GROCERY STORE', cat: 'Groceries'},
+    {date: '2026-10-31', amount: -500, desc: 'GROCERY STORE', cat: 'Groceries'},
+    {date: '2026-10-01', amount: -2000, desc: 'AMAZON', cat: 'Shopping', src: 'card'},
+    {date: '2026-10-31', amount: -1000, desc: 'AMAZON', cat: 'Shopping', src: 'card'},
+    {date: '2026-10-10', amount: -700, desc: 'MY GYM', cat: 'Gym', custom: true},          // a category you made
+    {date: '2026-10-11', amount: -300, desc: 'Vegetables', cat: 'Groceries', cash: true},       // cash: can't go on a card
+  ];
+  const r = C.fromTransactions(tx, 6, '2026-11-30');
+  assert.strictEqual(r.monthly.amazon, Math.round(3000 / (31 / 30.44) / 100) * 100);         // one month of card, not three
+  assert.deepStrictEqual(r.card, {from: '2026-10-01', to: '2026-10-31', months: 1});
+  assert.ok(r.monthly.offline > 0, 'own category counted');
+  const g = r.byCat.find(c => c.cat === 'Groceries'); assert.ok(g.cash > 0);
+  const w = C.fromTransactions([{date: '2026-10-01', amount: -5000, desc: 'ATM', cat: 'Cash Withdrawal'}, {date: '2026-10-31', amount: -900, desc: 'RAVI', cat: 'Sent to People'}], 6, '2026-11-30');
+  assert.strictEqual(w.monthly.offline, 0); assert.ok(w.unmapped > 5000);
+});
