@@ -131,3 +131,10 @@ test('monthly spend: a card statement covering fewer months is averaged over its
   const w = C.fromTransactions([{date: '2026-10-01', amount: -5000, desc: 'ATM', cat: 'Cash Withdrawal'}, {date: '2026-10-31', amount: -900, desc: 'RAVI', cat: 'Sent to People'}], 6, '2026-11-30');
   assert.strictEqual(w.monthly.offline, 0); assert.ok(w.unmapped > 5000);
 });
+
+test('every card says how its reward reaches you; cash-only leaves out coins and points', () => {
+  for(const c of C.LIST) assert.ok(C.PAY[c.pay], c.id);
+  const e = C.eligible({cashOnly: true, applyOnly: false});
+  assert.ok(e.length > 5 && e.every(c => c.pay === 'bill' || c.pay === 'claim'));
+  assert.ok(!e.some(c => c.id === 'irctc-sbi' || c.id === 'tata-neu-infinity'));
+});
