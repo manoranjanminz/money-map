@@ -22,9 +22,9 @@ test('points are valued by how you redeem them', () => {
   assert.strictEqual(+C.monthRewards(c, M({offline: 10000}), {redeem: 'cash'}).total.toFixed(2), 87.5);
 });
 
-test('IDFC tiers: 0.75% up to ₹20,000 a month, 2.5% above', () => {
-  const r = C.monthRewards(C.BY['idfc-select'], M({offline: 30000}), {});
-  assert.strictEqual(+r.total.toFixed(2), +(20000 * 0.03 * 0.25 + 10000 * 0.10 * 0.25).toFixed(2));
+test('tiers on monthly spend (Axis Magnus): more points past ₹1.5 lakh a month', () => {
+  const r = C.monthRewards(C.BY['axis-magnus'], M({offline: 200000}), {});
+  assert.strictEqual(+r.total.toFixed(2), +((150000 * 0.06 + 50000 * 0.175) * 0.2).toFixed(2));
 });
 
 test('Airtel bill cashback is limited by cashback on other spends', () => {
@@ -103,7 +103,7 @@ test('my cards: one card gets everything and matches its own value', () => {
 });
 
 test('best set: each extra card adds at least the minimum, and the plan uses every card', () => {
-  const m = M({amazon: 2500, food: 3000, grocApp: 3000, travel: 4000, rail: 3000, utilities: 1500, offline: 5000});
+  const m = M({amazon: 2500, food: 3000, grocApp: 3000, travel: 4000, rail: 8000, utilities: 1500, offline: 5000});
   const sets = C.bestSet(m, {}, [], 4, 500);
   assert.ok(sets.length >= 2);
   sets.forEach((s, i) => {
