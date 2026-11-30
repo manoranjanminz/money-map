@@ -1,7 +1,7 @@
 /* ===== Money Map: credit card finder (pure functions, no DOM) =====
    Works out what each card would be worth a year on your own spending: rewards (with each card's caps and the
    spends it doesn't reward), milestone bonuses, the lounge visits you'd use, minus the fee (unless your spending
-   waives it) and the mark-up on spending abroad. Also finds the best pair of cards and which to use for what.
+   waives it) and the mark-up on spending abroad. Also finds the best set of cards to hold together and which to use for what.
    Card terms were checked against card-comparison sites on the date in CHECKED; banks change them often, so the
    app says to confirm on the bank's site before applying. */
 const CARDS = (() => {
@@ -334,7 +334,7 @@ const CARDS = (() => {
   // gains most from the next chunk (so a card's monthly cap sends the rest to the next-best card), then whole spends
   // are moved between cards if that wins a fee waiver, milestone or lounge access. Fees of cards you hold are counted
   // either way, so the plan is compared with putting everything on your single best card.
-  function plan(cards, m, p){
+  function plan(cards, m, p, coarse){
     p = {...DEF_PREFS, ...p};
     const p0 = {...p, loungeDom: 0, loungeIntl: 0}, keys = ALL.filter(k => m[k] > 0);
     if(!cards.length || !keys.length) return null;
@@ -352,7 +352,7 @@ const CARDS = (() => {
     const total = alloc => cards.reduce((s, c) => s + val(c, alloc[c.id]), 0) + lounges(alloc);
     const alloc = Object.fromEntries(cards.map(c => [c.id, {}]));
     for(const k of keys){
-      const step = Math.max(100, Math.ceil(m[k] / 300 / 100) * 100);
+      const step = Math.max(100, Math.ceil(m[k] / (coarse ? 12 : 300) / 100) * 100);
       let left = m[k];
       while(left > 0){
         const ch = Math.min(step, left); let bc = cards[0], bg = -Infinity;
@@ -383,6 +383,41 @@ const CARDS = (() => {
       if(!single || t > single.net) single = {card: c, net: t};
     }
     return {alloc, per, buckets, lounges: lounges(alloc), net: cur, single, unrewarded: buckets.filter(b => b.parts.every(x => x.reward < 0.5)).map(b => b.k)};
+  }
+
+  // Best set of up to maxN cards to hold together: start from the best single card, keep adding the card that raises
+  // the yearly total most (fees counted), then try swapping each card for another. Returns one plan per size,
+  // stopping when another card adds less than minGain a year.
+  function bestSet(m, p, extra, maxN, minGain){
+    p = {...DEF_PREFS, ...p}; maxN = maxN || 4; minGain = minGain == null ? 500 : minGain;
+    const all = eligible(p, extra), keys = ALL.filter(k => m[k] > 0);
+    if(!all.length || !keys.length) return [];
+    // candidates: the best cards on their own, plus the best card for each kind of spend
+    const solo = all.map(c => ({c, v: value(c, m, p).net})).sort((a, b) => b.v - a.v);
+    const pool = new Set(solo.slice(0, 12).map(x => x.c));
+    for(const k of keys){ const one = {[k]: m[k]}; let b = null, bv = 0; for(const c of all){ const v = monthRewards(c, one, p).total; if(v > bv){ bv = v; b = c; } } if(b) pool.add(b); }
+    const cand = [...pool], score = set => plan(set, m, p, true).net;
+    let set = [solo[0].c], cur = score(set);
+    const out = [{cards: set.slice(), plan: plan(set, m, p)}];
+    while(set.length < maxN){
+      let best = null, bv = cur;
+      for(const c of cand){ if(set.includes(c)) continue; const v = score(set.concat(c)); if(v > bv){ bv = v; best = c; } }
+      if(!best) break;
+      set.push(best); cur = bv;
+      for(let round = 0; round < 2; round++){
+        let improved = false;
+        for(let i = 0; i < set.length; i++) for(const c of cand){
+          if(set.includes(c)) continue;
+          const t = set.slice(); t[i] = c; const v = score(t);
+          if(v > cur + 1){ set = t; cur = v; improved = true; }
+        }
+        if(!improved) break;
+      }
+      const pl = plan(set, m, p);
+      if(pl.net - out[out.length - 1].plan.net < minGain) break;
+      out.push({cards: set.slice(), plan: pl});
+    }
+    return out;
   }
 
   // Monthly spend from categorised bank and card transactions (average of the last `months` full months).
@@ -416,6 +451,6 @@ const CARDS = (() => {
     return {monthly: m, months: seen.size, unmapped: Math.round(unmapped / n)};
   }
 
-  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, monthRewards, value, rank, bestPair, plan, fromTransactions, eligible};
+  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, monthRewards, value, rank, bestPair, bestSet, plan, fromTransactions, eligible};
 })();
 if(typeof module !== 'undefined') module.exports = CARDS;

@@ -88,3 +88,15 @@ test('my cards: one card gets everything and matches its own value', () => {
   assert.ok(Math.abs(r.net - C.value(c, m, {loungeDom: 0, loungeIntl: 0}).net) < 1);
   assert.strictEqual(C.plan([], m, {}), null);
 });
+
+test('best set: each extra card adds at least the minimum, and the plan uses every card', () => {
+  const m = M({amazon: 2500, food: 3000, grocApp: 3000, travel: 4000, rail: 3000, utilities: 1500, offline: 5000});
+  const sets = C.bestSet(m, {}, [], 4, 500);
+  assert.ok(sets.length >= 2);
+  sets.forEach((s, i) => {
+    assert.strictEqual(s.cards.length, i + 1);
+    if(i) assert.ok(s.plan.net - sets[i - 1].plan.net >= 500);
+  });
+  assert.ok(sets.some(s => s.cards.some(c => c.id.startsWith('irctc'))), 'train tickets bring in an IRCTC card');
+  assert.deepStrictEqual(C.bestSet(M({}), {}), []);
+});
