@@ -58,19 +58,32 @@ test('ranking and best pair', () => {
   assert.ok(Object.values(pr.assign).every(id => id === pr.a.id || id === pr.b.id));
 });
 
-test('monthly spend from categorised transactions', () => {
+test('monthly spend: divided by the days the statements cover, refunds taken off', () => {
   const tx = [
-    {date: '2026-10-05', amount: -1200, desc: 'UPI/BLINK COMMERCE', cat: 'Groceries'},
+    {date: '2026-08-16', amount: 50000, desc: 'SALARY', cat: 'Salary'},           // statements start mid-August
+    {date: '2026-09-05', amount: -1200, desc: 'UPI/BLINK COMMERCE', cat: 'Groceries'},
     {date: '2026-10-07', amount: -800, desc: 'ZOMATO', cat: 'Food & Dining'},
-    {date: '2026-09-07', amount: -1000, desc: 'AMAZON PAY', cat: 'Shopping'},
+    {date: '2026-09-07', amount: -3000, desc: 'AMAZON PAY', cat: 'Shopping'},
+    {date: '2026-09-20', amount: 1000, desc: 'AMAZON REFUND', cat: 'Refunds & Cashback'},
     {date: '2026-09-09', amount: -3000, desc: 'HP PETROL PUMP', cat: 'Transport & Fuel'},
     {date: '2026-09-10', amount: -5000, desc: 'MOM', cat: 'Family'},
-    {date: '2026-11-02', amount: -9999, desc: 'AMAZON', cat: 'Shopping'},   // current month: left out
+    {date: '2026-10-12', amount: -1500, desc: 'IRCTC', cat: 'Travel'},
+    {date: '2026-11-02', amount: -9999, desc: 'AMAZON', cat: 'Shopping'},       // this month: left out
   ];
   const r = C.fromTransactions(tx, 6, '2026-11-30');
-  assert.strictEqual(r.months, 2);
-  assert.strictEqual(r.monthly.grocApp, 600); assert.strictEqual(r.monthly.food, 400); assert.strictEqual(r.monthly.amazon, 500); assert.strictEqual(r.monthly.fuel, 1500);
-  assert.strictEqual(r.unmapped, 2500);
+  assert.strictEqual(r.from, '2026-08-16'); assert.strictEqual(r.to, '2026-10-31');
+  assert.strictEqual(r.months, 2.5);                                              // 77 days, not 3 months
+  const mo = 77 / 30.44, round = v => Math.round(v / mo / 100) * 100;
+  assert.strictEqual(r.monthly.amazon, round(2000));
+  assert.strictEqual(r.monthly.fuel, round(3000));
+  assert.strictEqual(r.monthly.rail, round(1500));
+  assert.strictEqual(r.refunds, Math.round(1000 / mo));
+  assert.strictEqual(r.unmapped, Math.round(5000 / mo));
+});
+
+test('monthly spend: only this month on file still gives an average', () => {
+  const r = C.fromTransactions([{date: '2026-11-01', amount: -3000, desc: 'ZOMATO', cat: 'Food & Dining'}, {date: '2026-11-15', amount: -3000, desc: 'ZOMATO', cat: 'Food & Dining'}], 6, '2026-11-30');
+  assert.strictEqual(r.months, 0.5); assert.strictEqual(r.monthly.food, Math.round(6000 / (15 / 30.44) / 100) * 100);
 });
 
 test('my cards: past a cap the rest moves to the next-best card', () => {

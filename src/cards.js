@@ -420,35 +420,53 @@ const CARDS = (() => {
     return out;
   }
 
-  // Monthly spend from categorised bank and card transactions (average of the last `months` full months).
+  // Monthly spend from categorised bank and card transactions: the last `months` full calendar months, clipped to the
+  // days your statements actually cover, divided by that many days (so a statement starting on the 15th counts as
+  // half a month, not a whole one). Refunds are taken off the spend they reverse when it's clear which one that is.
   // txns: [{date, amount (spend negative), desc, cat}]
+  const DAY = 864e5, MONTH_DAYS = 30.44;
+  function bucketOf(x){
+    const d = String((x.desc || '') + ' ' + (x.merchant || '')).toLowerCase(), c = x.cat;
+    if(c === 'Groceries') return /blinkit|blink commerce|instamart|swiggy|zepto|kiranakart|bigbasket|bbnow|bbdaily|innovative retail|jiomart|dunzo/.test(d) ? 'grocApp' : 'grocShop';
+    if(c === 'Food & Dining') return /zomato|eternal|swiggy|bundl/.test(d) ? 'food' : 'dining';
+    if(c === 'Shopping') return /amazon/.test(d) ? 'amazon' : /flipkart|myntra/.test(d) ? 'flipkart' : 'online';
+    if(c === 'Subscriptions & Fun') return 'online';
+    if(c === 'Travel') return /railway|irctc/.test(d) ? 'rail' : /bus|redbus|abhibus/.test(d) ? 'online' : 'travel';
+    if(c === 'Transport & Fuel') return /petrol|fuel|bpcl|hpcl|iocl|indian oil|bharat petroleum|hindustan petroleum|filling|service station|shell/.test(d) ? 'fuel' : /uber|ola|ani technologies|rapido|roppen/.test(d) ? 'online' : 'offline';
+    if(c === 'Bills & Utilities') return /jio|airtel|vodafone|vi |bsnl|broadband|dth|tata play|act fibernet|hathway/.test(d) ? 'telecom' : 'utilities';
+    if(c === 'Rent & Housing') return 'rent';
+    if(c === 'Insurance') return 'insurance';
+    if(c === 'Education') return 'education';
+    if(['Medical', 'Fitness', 'Personal Care', 'Local Shops & Merchants', 'Other'].includes(c)) return 'offline';
+    return null;
+  }
+  // which spend a refund reverses, from its description
+  function refundOf(x){
+    const d = String((x.desc || '') + ' ' + (x.merchant || '')).toLowerCase();
+    return /amazon/.test(d) ? 'amazon' : /flipkart|myntra/.test(d) ? 'flipkart' : /zomato|eternal|swiggy|bundl/.test(d) ? (/instamart/.test(d) ? 'grocApp' : 'food')
+      : /blinkit|zepto|bigbasket|instamart/.test(d) ? 'grocApp' : /irctc|railway/.test(d) ? 'rail' : /makemytrip|goibibo|cleartrip|indigo|air india|akasa|spicejet|easemytrip|ixigo|yatra|booking|agoda|airbnb/.test(d) ? 'travel' : null;
+  }
   function fromTransactions(txns, months, today){
     months = months || 6;
-    const end = (today || new Date().toISOString().slice(0, 10)).slice(0, 7);
-    const ym = []; for(let i = 1; i <= months; i++){ const d = new Date(end + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() - i); ym.push(d.toISOString().slice(0, 7)); }
-    const inWin = new Set(ym), m = Object.fromEntries(ALL.map(k => [k, 0])), seen = new Set();
-    const t = s => String(s || '').toLowerCase();
-    let unmapped = 0;
+    const t0 = d => Date.parse(d.slice(0, 10) + 'T00:00:00Z');
+    const cur = (today || new Date().toISOString().slice(0, 10)).slice(0, 7) + '-01';
+    const winEnd = t0(cur) - DAY, ws = new Date(t0(cur)); ws.setUTCMonth(ws.getUTCMonth() - months);
+    const dates = txns.map(x => t0(x.date)).filter(isFinite);
+    const m = Object.fromEntries(ALL.map(k => [k, 0]));
+    if(!dates.length) return {monthly: m, months: 0, unmapped: 0, refunds: 0, from: null, to: null};
+    // the days your statements cover, inside the window (or, with nothing before this month, what there is)
+    let from = Math.max(ws.getTime(), Math.min(...dates)), to = Math.min(winEnd, Math.max(...dates));
+    if(to < from){ from = Math.min(...dates); to = Math.max(...dates); }
+    const span = (to - from) / DAY + 1, mo = span / MONTH_DAYS;
+    let unmapped = 0, refunds = 0;
     for(const x of txns){
-      const mo = x.date.slice(0, 7); if(!inWin.has(mo) || !(x.amount < 0)) continue;
-      const a = -x.amount, d = t(x.desc + ' ' + (x.merchant || '')), c = x.cat; let k = null;
-      if(c === 'Groceries') k = /blinkit|blink commerce|instamart|swiggy|zepto|kiranakart|bigbasket|bbnow|bbdaily|innovative retail|jiomart|dunzo/.test(d) ? 'grocApp' : 'grocShop';
-      else if(c === 'Food & Dining') k = /zomato|eternal|swiggy|bundl/.test(d) ? 'food' : 'dining';
-      else if(c === 'Shopping') k = /amazon/.test(d) ? 'amazon' : /flipkart|myntra/.test(d) ? 'flipkart' : 'online';
-      else if(c === 'Subscriptions & Fun') k = 'online';
-      else if(c === 'Travel') k = /railway|irctc/.test(d) ? 'rail' : /bus|redbus|abhibus/.test(d) ? 'online' : 'travel';
-      else if(c === 'Transport & Fuel') k = /petrol|fuel|bpcl|hpcl|iocl|indian oil|bharat petroleum|hindustan petroleum|filling|service station|shell/.test(d) ? 'fuel' : /uber|ola|ani technologies|rapido|roppen/.test(d) ? 'online' : 'offline';
-      else if(c === 'Bills & Utilities') k = /jio|airtel|vodafone|vi |bsnl|broadband|dth|tata play|act fibernet|hathway/.test(d) ? 'telecom' : 'utilities';
-      else if(c === 'Rent & Housing') k = 'rent';
-      else if(c === 'Insurance') k = 'insurance';
-      else if(c === 'Education') k = 'education';
-      else if(['Medical', 'Fitness', 'Personal Care', 'Local Shops & Merchants', 'Other'].includes(c)) k = 'offline';
-      if(!k){ unmapped += a; continue; }
-      m[k] += a; seen.add(mo);
+      const t = t0(x.date); if(!(t >= from && t <= to)) continue;
+      if(x.amount < 0){ const k = bucketOf(x); if(k) m[k] += -x.amount; else unmapped += -x.amount; }
+      else if(x.amount > 0 && x.cat === 'Refunds & Cashback'){ const k = refundOf(x); if(k){ m[k] -= x.amount; refunds += x.amount; } }
     }
-    const n = Math.max(1, seen.size);
-    for(const k of ALL) m[k] = Math.round(m[k] / n / 100) * 100;
-    return {monthly: m, months: seen.size, unmapped: Math.round(unmapped / n)};
+    for(const k of ALL) m[k] = Math.max(0, Math.round(m[k] / mo / 100) * 100);
+    const iso = v => new Date(v).toISOString().slice(0, 10);
+    return {monthly: m, months: Math.round(mo * 10) / 10, unmapped: Math.round(unmapped / mo), refunds: Math.round(refunds / mo), from: iso(from), to: iso(to)};
   }
 
   return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, monthRewards, value, rank, bestPair, bestSet, plan, fromTransactions, eligible};
