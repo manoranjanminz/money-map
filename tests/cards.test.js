@@ -72,3 +72,19 @@ test('monthly spend from categorised transactions', () => {
   assert.strictEqual(r.monthly.grocApp, 600); assert.strictEqual(r.monthly.food, 400); assert.strictEqual(r.monthly.amazon, 500); assert.strictEqual(r.monthly.fuel, 1500);
   assert.strictEqual(r.unmapped, 2500);
 });
+
+test('my cards: past a cap the rest moves to the next-best card', () => {
+  const r = C.plan([C.BY['hsbc-live-plus'], C.BY['sbi-cashback']], M({food: 20000, amazon: 3000, rent: 10000}), {});
+  const food = r.buckets.find(b => b.k === 'food');
+  assert.deepStrictEqual(food.parts.map(x => [x.id, x.amt]), [['hsbc-live-plus', 12000], ['sbi-cashback', 8000]]);
+  assert.strictEqual(r.buckets.find(b => b.k === 'amazon').parts[0].id, 'sbi-cashback');
+  assert.deepStrictEqual(r.unrewarded, ['rent']);
+  assert.ok(r.net > r.single.net);
+});
+
+test('my cards: one card gets everything and matches its own value', () => {
+  const m = M({amazon: 5000, offline: 5000}), c = C.BY['sbi-cashback'];
+  const r = C.plan([c], m, {});
+  assert.ok(Math.abs(r.net - C.value(c, m, {loungeDom: 0, loungeIntl: 0}).net) < 1);
+  assert.strictEqual(C.plan([], m, {}), null);
+});

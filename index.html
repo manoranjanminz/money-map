@@ -418,6 +418,17 @@ td.desc{cursor:pointer}
 .cd-det table{width:100%;border-collapse:collapse}
 .cd-det td{padding:4px 0;border-bottom:1px dashed var(--border)}
 .cd-det td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cd-mode{display:inline-flex;padding:3px;margin:0 0 14px}.cd-mode button{padding:6px 14px;font-size:13.5px;white-space:nowrap}
+#cards.mine .cd-only-find,#cards:not(.mine) .cd-only-mine{display:none}
+.cd-pick{display:flex;flex-wrap:wrap;gap:6px}
+.cd-pick button{font:inherit;font-size:13px;padding:6px 10px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);cursor:pointer}
+.cd-pick button.on{background:var(--text);color:var(--surface);border-color:var(--text)}
+.cd-pick button .x{margin-left:6px;opacity:.7}
+.cd-use{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:10px}
+.cd-use td{padding:9px 0;border-top:1px solid var(--border);vertical-align:top}
+.cd-use td:first-child{width:42%;padding-right:12px}
+.cd-use .r{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+@media (max-width:520px){.cd-use tr{display:block;border-top:1px solid var(--border);padding:8px 0}.cd-use td{display:block;border:0;padding:2px 0;width:auto!important}}
 .cd-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
 @media (max-width:560px){.cd-pair{grid-template-columns:1fr}}
 .cd-pair > div{background:var(--surface-2);border-radius:10px;padding:10px 12px}
@@ -696,22 +707,21 @@ td.desc{cursor:pointer}
 
   <!-- Liquid money parking -->
   <section id="cards" class="hidden">
-    <div class="card" style="margin-bottom:14px">
-      <h2>Which credit card suits your spending?</h2>
-      <p class="sub" style="margin-bottom:0">Works out what each card would be worth to you in a year: rewards on your own spending (with each card’s caps and the spends it doesn’t reward), milestone bonuses and lounge visits you’d use, minus the fee (unless your spending waives it) and the mark-up abroad.</p>
-    </div>
+    <div class="seg cd-mode" id="cdMode" role="tablist" aria-label="Cards tool"><button data-cdm="find" role="tab">🔍 Find a card</button><button data-cdm="mine" role="tab">🗂️ My cards</button></div>
+    <div class="card" style="margin-bottom:14px" id="cdIntro"></div>
+    <div class="card cd-only-mine" style="margin-bottom:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h2 style="flex:1;margin:0">Cards you have</h2><span class="hint" id="cdMineCount"></span></div>
+      <p class="hint" style="margin:4px 0 10px">Tap the cards in your wallet.</p><div id="cdPick" class="cd-pick"></div>
+      <p class="hint" style="margin:12px 0 6px">Card not listed? Add it with one rate on everything (rent and fuel left out) and its fee:</p>
+      <form id="cdOwnForm" class="cgfix" style="margin:0"><input id="cdOwnName" placeholder="Card name" required style="width:160px"><input id="cdOwnRate" type="number" step="0.01" min="0" max="20" placeholder="% back" required aria-label="Percent back on everything" style="width:90px"><input id="cdOwnFee" type="number" min="0" step="1" placeholder="Fee ₹/yr" aria-label="Annual fee" style="width:100px"><button class="btn">Add</button></form></div>
+    <div class="card cd-only-mine" id="cdPlan" style="margin-bottom:14px"></div>
     <div class="grid2 cd-top">
       <div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h2 style="flex:1;margin:0;min-width:150px">Your monthly spending</h2><button class="btn ghost" id="cdReset" style="font-size:13px">↺ From my statements</button></div>
         <p class="hint" id="cdSrc" style="margin:6px 0 10px"></p><div id="cdSpend" class="cd-spend"></div></div>
       <div class="card"><h2>What matters to you</h2><div id="cdPrefs"></div></div>
     </div>
-    <div class="card" id="cdPairCard" style="margin:14px 0"></div>
-    <div class="card" style="margin-bottom:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h2 style="flex:1;margin:0">All cards, best first</h2><span class="hint" id="cdCount"></span></div>
+    <div class="card cd-only-find" id="cdPairCard" style="margin:14px 0"></div>
+    <div class="card cd-only-find" style="margin-bottom:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h2 style="flex:1;margin:0">All cards, best first</h2><span class="hint" id="cdCount"></span></div>
       <div id="cdList" style="margin-top:8px"></div></div>
-    <div class="card" style="margin-bottom:14px"><h2>Compare a card you have</h2>
-      <p class="hint" style="margin:4px 0 10px">A simple version: one rate on everything (rent and fuel left out) and its fee.</p>
-      <form id="cdOwnForm" class="cgfix" style="margin:0"><input id="cdOwnName" placeholder="Card name" required style="width:160px"><input id="cdOwnRate" type="number" step="0.01" min="0" max="20" placeholder="% back" required aria-label="Percent back on everything" style="width:90px"><input id="cdOwnFee" type="number" min="0" step="1" placeholder="Fee ₹/yr" aria-label="Annual fee" style="width:100px"><button class="btn">Add</button></form>
-      <div id="cdOwn" style="margin-top:8px"></div></div>
     <p class="hint" id="cdFoot" style="margin:0 4px 20px"></p>
   </section>
   <section id="liquid" class="hidden">
@@ -2807,6 +2817,61 @@ const CARDS = (() => {
     return best;
   }
 
+  // Cards you already hold: which card to use for each spend. Spend is handed out in small chunks to whichever card
+  // gains most from the next chunk (so a card's monthly cap sends the rest to the next-best card), then whole spends
+  // are moved between cards if that wins a fee waiver, milestone or lounge access. Fees of cards you hold are counted
+  // either way, so the plan is compared with putting everything on your single best card.
+  function plan(cards, m, p){
+    p = {...DEF_PREFS, ...p};
+    const p0 = {...p, loungeDom: 0, loungeIntl: 0}, keys = ALL.filter(k => m[k] > 0);
+    if(!cards.length || !keys.length) return null;
+    const val = (c, a) => value(c, a, p0).net;
+    const lounges = alloc => {
+      let dom = 0, intl = 0;
+      for(const c of cards){
+        const L = c.lounge; if(!L) continue;
+        const ms = countable(c, alloc[c.id]);
+        const ok = !L.gate || (L.gate.month ? ms >= L.gate.month : L.gate.quarter ? ms * 3 >= L.gate.quarter : true);
+        if(ok){ dom += L.dom || 0; intl += L.intl || 0; }
+      }
+      return Math.min(p.loungeDom, dom) * p.loungeDomValue + Math.min(p.loungeIntl, intl) * p.loungeIntlValue;
+    };
+    const total = alloc => cards.reduce((s, c) => s + val(c, alloc[c.id]), 0) + lounges(alloc);
+    const alloc = Object.fromEntries(cards.map(c => [c.id, {}]));
+    for(const k of keys){
+      const step = Math.max(100, Math.ceil(m[k] / 300 / 100) * 100);
+      let left = m[k];
+      while(left > 0){
+        const ch = Math.min(step, left); let bc = cards[0], bg = -Infinity;
+        for(const c of cards){ const a = alloc[c.id], g = val(c, {...a, [k]: (a[k] || 0) + ch}) - val(c, a); if(g > bg + 1e-9){ bg = g; bc = c; } }
+        alloc[bc.id][k] = (alloc[bc.id][k] || 0) + ch; left -= ch;
+      }
+    }
+    let cur = total(alloc);
+    for(let round = 0; round < 4 && cards.length > 1; round++){
+      let improved = false;
+      for(const k of keys) for(const x of cards) for(const y of cards){
+        const amt = alloc[x.id][k] || 0; if(x === y || !amt) continue;
+        alloc[x.id][k] = 0; alloc[y.id][k] = (alloc[y.id][k] || 0) + amt;
+        const t = total(alloc);
+        if(t > cur + 1){ cur = t; improved = true; } else { alloc[y.id][k] -= amt; alloc[x.id][k] = amt; }
+      }
+      if(!improved) break;
+    }
+    const per = cards.map(c => ({card: c, spend: ALL.reduce((s, k) => s + (alloc[c.id][k] || 0), 0), v: value(c, alloc[c.id], p0)}));
+    const buckets = keys.map(k => ({k, spend: m[k], parts: per.filter(x => alloc[x.card.id][k] > 0).map(x => {
+      const amt = alloc[x.card.id][k], r = (x.v.byBucket[k] || 0) / 12;
+      return {id: x.card.id, card: x.card, amt, reward: r * 12, rate: r / amt * 100};
+    }).sort((a, b) => b.rate - a.rate)}));
+    // the alternative: everything on one card (the others still charge their fees)
+    let single = null;
+    for(const c of cards){
+      const a = Object.fromEntries(cards.map(o => [o.id, o === c ? {...m} : {}])), t = total(a);
+      if(!single || t > single.net) single = {card: c, net: t};
+    }
+    return {alloc, per, buckets, lounges: lounges(alloc), net: cur, single, unrewarded: buckets.filter(b => b.parts.every(x => x.reward < 0.5)).map(b => b.k)};
+  }
+
   // Monthly spend from categorised bank and card transactions (average of the last `months` full months).
   // txns: [{date, amount (spend negative), desc, cat}]
   function fromTransactions(txns, months, today){
@@ -2838,7 +2903,7 @@ const CARDS = (() => {
     return {monthly: m, months: seen.size, unmapped: Math.round(unmapped / n)};
   }
 
-  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, monthRewards, value, rank, bestPair, fromTransactions, eligible};
+  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, monthRewards, value, rank, bestPair, plan, fromTransactions, eligible};
 })();
 if(typeof module !== 'undefined') module.exports = CARDS;
 </script>
@@ -3224,7 +3289,7 @@ function liqData(x){
 function applyData(d){
   try{
     if(d && d.liq) S.liq = liqData(d.liq);
-    if(d && d.cd && typeof d.cd === 'object') S.cd = {m: d.cd.m && typeof d.cd.m === 'object' ? d.cd.m : null, prefs: d.cd.prefs || {}, own: Array.isArray(d.cd.own) ? d.cd.own : []};
+    if(d && d.cd && typeof d.cd === 'object') S.cd = {m: d.cd.m && typeof d.cd.m === 'object' ? d.cd.m : null, prefs: d.cd.prefs || {}, own: Array.isArray(d.cd.own) ? d.cd.own : [], mine: Array.isArray(d.cd.mine) ? d.cd.mine.filter(x => typeof x === 'string') : [], mode: d.cd.mode === 'mine' ? 'mine' : 'find'};
     if(d && Array.isArray(d.txns)){
       S.rules = d.rules || {}; S.reviewed = d.reviewed || {}; S.overrides = d.overrides || {}; S.holder = d.holder || null;
       S.customCats = Array.isArray(d.customCats) ? d.customCats : []; S.lastBackup = d.lastBackup || null; S.monthStart = +d.monthStart || 1; S.salMode = d.salMode === 'spend' ? 'spend' : 'earned'; S.budgets = d.budgets || {}; S.settled = d.settled || {}; S.goals = d.goals || []; S.assets = d.assets || []; S.inv = invData(d.inv); S.liq = liqData(d.liq); if(Object.keys(S.inv.src).length){ try{ invRebuild(); }catch(e){} }   /* re-work costs with the current app version, so fixes reach holdings added earlier */ applyCustomCats();
@@ -5781,13 +5846,21 @@ const FCAT_LABELS = {liquid: 'Liquid', overnight: 'Overnight', ultrashort: 'Ultr
 /* ---------- credit card finder ---------- */
 function cdSpendAuto(){ return CARDS.fromTransactions(S.txns.map(t => ({date: t.date, amount: t.amount, desc: t.desc, merchant: t.merchant, cat: catOf(t)})), 6, isoDay(new Date())); }
 function cdOwnCards(){
-  return (S.cd.own || []).map((o, i) => ({id: 'own-' + i, own: true, name: o.name, bank: 'Your card', unit: '%', type: 'cashback', base: +o.rate || 0,
+  return (S.cd.own || []).map((o, i) => ({id: o.id || 'own-' + i, own: true, name: o.name, bank: 'Your card', unit: '%', type: 'cashback', base: +o.rate || 0,
     none: ['rent', 'fuel'], fee: +o.fee || 0, join: 0, forex: 3.5, best: `${+o.rate}% on everything`, note: 'Your own card, as you entered it: one rate on everything except rent and fuel, 3.5% mark-up abroad.'}));
 }
 const cdMoney = v => (v < 0 ? '−' : '') + '₹' + Math.round(Math.abs(v)).toLocaleString('en-IN');
 let cdTimer = null;
 function renderCards(){
   if(!S.cd) S.cd = {m: null, prefs: {}, own: []};
+  if(!S.cd.mine) S.cd.mine = [];
+  (S.cd.own || []).forEach((o, i) => { if(!o.id) o.id = 'own-' + Date.now().toString(36) + i; });
+  const mine = S.cd.mode === 'mine';
+  $('cards').classList.toggle('mine', mine);
+  $('cdMode').querySelectorAll('[data-cdm]').forEach(b => { const on = (b.dataset.cdm === 'mine') === mine; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  $('cdIntro').innerHTML = mine
+    ? '<h2>Which of your cards to use for what</h2><p class="sub" style="margin-bottom:0">Pick the cards you have and it splits your spending between them for the most rewards: each card’s caps (past a cap, the rest moves to your next-best card), the spends a card doesn’t reward, fee waivers, milestone bonuses and lounge access.</p>'
+    : '<h2>Which credit card suits your spending?</h2><p class="sub" style="margin-bottom:0">Works out what each card would be worth to you in a year: rewards on your own spending (with each card’s caps and the spends it doesn’t reward), milestone bonuses and lounge visits you’d use, minus the fee (unless your spending waives it) and the mark-up abroad.</p>';
   const auto = S.txns.length ? cdSpendAuto() : null;
   if(!S.cd.m) S.cd.m = auto && auto.months ? {...auto.monthly} : Object.fromEntries(CARDS.ALL.map(k => [k, 0]));
   const m = S.cd.m, P = {...CARDS.DEF_PREFS, ...S.cd.prefs};
@@ -5807,12 +5880,13 @@ function renderCards(){
     <div class="cd-pref"><span class="lbl">Fuel mostly at</span>${seg('fuelBrand', [['bpcl', 'BPCL'], ['other', 'Others']])}</div>
     <div class="cd-pref"><span class="lbl">Airtel mobile or broadband?</span>${seg('airtel', [[true, 'Yes'], [false, 'No']])}</div>
     <div class="cd-pref"><span class="lbl">Lounge visits a year</span><label>in India <input type="number" min="0" max="50" data-cdn="loungeDom" value="${P.loungeDom}"></label><label>abroad <input type="number" min="0" max="50" data-cdn="loungeIntl" value="${P.loungeIntl}"></label></div>
-    <div class="cd-pref"><span class="lbl">Yearly fee up to</span>${seg('maxFee', [['0', 'Free only'], ['1000', '₹1,000'], ['2500', '₹2,500'], ['5000', '₹5,000'], ['any', 'Any']])}</div>
-    <div class="cd-pref"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-cdc="applyOnly" ${P.applyOnly ? 'checked' : ''}> Only cards open to apply for (hides invite-only and closed cards)</label></div>
+    <div class="cd-pref cd-only-find"><span class="lbl">Yearly fee up to</span>${seg('maxFee', [['0', 'Free only'], ['1000', '₹1,000'], ['2500', '₹2,500'], ['5000', '₹5,000'], ['any', 'Any']])}</div>
+    <div class="cd-pref cd-only-find"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-cdc="applyOnly" ${P.applyOnly ? 'checked' : ''}> Only cards open to apply for (hides invite-only and closed cards)</label></div>
     <p class="hint" style="margin:0">A lounge visit is counted as ₹${P.loungeDomValue} in India and ₹${P.loungeIntlValue} abroad, and only up to the visits you’d use.</p>`;
   cdResults();
 }
 function cdResults(){
+  if(S.cd.mode === 'mine') return cdPlan();
   const m = S.cd.m, P = {...CARDS.DEF_PREFS, ...S.cd.prefs}, own = cdOwnCards();
   const total = CARDS.ALL.reduce((s, k) => s + (+m[k] || 0), 0);
   if(!total){ $('cdPairCard').innerHTML = '<p class="hint" style="margin:0">Enter your monthly spending above to see which cards suit you.</p>'; $('cdList').innerHTML = ''; $('cdCount').textContent = ''; cdFoot(); return; }
@@ -5831,7 +5905,7 @@ function cdResults(){
   $('cdCount').textContent = `${R.length} card${R.length === 1 ? '' : 's'}`;
   $('cdList').innerHTML = R.map((v, i) => {
     const c = v.card, open = S.cdOpen[c.id];
-    const tags = (c.invite ? '<span class="cd-tag">Invite only</span>' : '') + (c.closed ? '<span class="cd-tag">Closed to new</span>' : '') + (c.own ? '<span class="cd-tag">Yours</span>' : '') + ((c.fee || 0) === 0 && !c.own ? '<span class="cd-tag">Lifetime free</span>' : '');
+    const tags = (c.invite ? '<span class="cd-tag">Invite only</span>' : '') + (c.closed ? '<span class="cd-tag">Closed to new</span>' : '') + (c.own || S.cd.mine.includes(c.id) ? '<span class="cd-tag">You have it</span>' : '') + ((c.fee || 0) === 0 && !c.own ? '<span class="cd-tag">Lifetime free</span>' : '');
     const bk = Object.entries(v.byBucket).filter(([, x]) => x > 0.5).sort((a, b) => b[1] - a[1]);
     const det = open ? `<div class="cd-det"><table>
         ${bk.map(([k, x]) => `<tr><td>${esc(bname(k) || k)} <span class="hint">(${cdMoney((+m[k] || 0) * 12)} a year)</span></td><td>+${cdMoney(x)}</td></tr>`).join('')}
@@ -5844,12 +5918,51 @@ function cdResults(){
         ${v.firstYearFee && !c.own ? `<p class="hint" style="margin:6px 0 0">First year: a joining fee of ${cdMoney(v.firstYearFee)} incl. GST (often offset by a welcome benefit).</p>` : ''}
         <p style="margin:8px 0 0;font-size:13px">${esc(c.note || '')}</p>
         ${c.src ? `<p class="hint" style="margin:6px 0 0">Checked ${dShort(CARDS.CHECKED)} · <a href="${c.src}" target="_blank" rel="noopener">source</a> · confirm on ${esc(c.bank)}’s site before applying</p>` : ''}
-        ${c.own ? `<button class="btn ghost" data-cdown="${c.id.slice(4)}" style="margin-top:8px;font-size:13px">Remove</button>` : ''}</div>` : '';
+</div>` : '';
     return `<div class="cd-row"><div class="cd-head" data-cdopen="${c.id}"><span class="cd-rank">${i + 1}</span><div class="cd-name">${esc(c.name)}${tags}<span class="s">${esc(c.best || '')}</span></div>
       <div class="cd-net" style="color:${v.net < 0 ? 'var(--bad)' : 'inherit'}">${cdMoney(v.net)}<span class="s">a year ${open ? '▴' : '▾'}</span></div></div>${det}</div>`;
   }).join('');
-  $('cdOwn').innerHTML = '';
   cdFoot();
+}
+function cdPlan(){
+  const m = S.cd.m, P = {...CARDS.DEF_PREFS, ...S.cd.prefs}, own = cdOwnCards(), all = CARDS.LIST.concat(own);
+  const byId = Object.fromEntries(all.map(c => [c.id, c]));
+  S.cd.mine = S.cd.mine.filter(id => byId[id]);
+  const held = S.cd.mine.map(id => byId[id]);
+  $('cdPick').innerHTML = all.slice().sort((a, b) => (a.own - b.own) || a.name.localeCompare(b.name)).map(c => `<button type="button" data-cdpick="${c.id}" class="${S.cd.mine.includes(c.id) ? 'on' : ''}" aria-pressed="${S.cd.mine.includes(c.id)}">${S.cd.mine.includes(c.id) ? '✓ ' : ''}${esc(c.name)}${c.own ? `<span class="x" data-cddel="${c.id}" title="Remove this card" aria-label="Remove ${esc(c.name)}">✕</span>` : ''}</button>`).join('');
+  $('cdMineCount').textContent = held.length ? `${held.length} selected` : '';
+  const total = CARDS.ALL.reduce((s, k) => s + (+m[k] || 0), 0);
+  cdFoot();
+  if(!held.length){ $('cdPlan').innerHTML = '<p class="hint" style="margin:0">Pick the cards you have above to see which one to use for each kind of spend.</p>'; return; }
+  if(!total){ $('cdPlan').innerHTML = '<p class="hint" style="margin:0">Enter your monthly spending below to see which card to use for what.</p>'; return; }
+  const r = CARDS.plan(held, m, P), bname = k => (CARDS.BUCKETS.find(b => b.k === k) || {}), pct = x => (Math.round(x * 100) / 100) + '%';
+  const rows = r.buckets.filter(b => !r.unrewarded.includes(b.k)).sort((a, b) => b.spend - a.spend).map(b => {
+    const parts = b.parts.filter(x => x.reward >= 0.5 || b.parts.length === 1);
+    const how = parts.length === 1
+      ? `<b>${esc(parts[0].card.name)}</b> <span class="r">· ${pct(parts[0].rate)} back</span>`
+      : parts.map((x, i) => `${i === 0 ? `<b>${esc(x.card.name)}</b> for the first ${cdMoney(x.amt)} a month` : i === parts.length - 1 ? `then <b>${esc(x.card.name)}</b> for the rest` : `then <b>${esc(x.card.name)}</b> for the next ${cdMoney(x.amt)}`} <span class="r">· ${pct(x.rate)}</span>`).join('<br>');
+    return `<tr><td>${bname(b.k).e} ${esc(bname(b.k).n)}<span class="r" style="display:block">${cdMoney(b.spend)} a month</span></td><td>${how}<span class="r" style="display:block">earns ${cdMoney(b.parts.reduce((s, x) => s + x.reward, 0))} a year</span></td></tr>`;
+  }).join('');
+  const gain = r.net - r.single.net;
+  const cardsHtml = r.per.slice().sort((a, b) => b.spend - a.spend).map(x => {
+    const c = x.card, v = x.v, open = S.cdOpen['plan:' + c.id];
+    const feeTxt = !c.fee ? 'No fee' : v.waived ? `Fee waived (${cdMoney(v.yearSpend)} a year on it, over ${cdMoney(c.waiver)})` : c.waiver ? `Fee ${cdMoney(v.fee)}: waived at ${cdMoney(c.waiver)} a year, this plan puts ${cdMoney(v.yearSpend)} on it` : `Fee ${cdMoney(v.fee)} (no waiver)`;
+    const det = open ? `<div class="cd-det"><table>
+        ${Object.entries(v.byBucket).filter(([, y]) => y > 0.5).sort((a, b) => b[1] - a[1]).map(([k, y]) => `<tr><td>${esc(bname(k).n || k)}</td><td>+${cdMoney(y)}</td></tr>`).join('')}
+        ${v.milestones ? `<tr><td>Milestone bonuses</td><td>+${cdMoney(v.milestones)}</td></tr>` : ''}
+        ${c.fee ? `<tr><td>Yearly fee</td><td>${v.fee ? '−' + cdMoney(v.fee) : '₹0'}</td></tr>` : ''}
+        ${v.forex ? `<tr><td>${c.forex}% mark-up abroad, with GST</td><td>−${cdMoney(v.forex)}</td></tr>` : ''}
+        <tr><td><b>This card, a year</b></td><td><b>${cdMoney(v.net)}</b></td></tr></table>
+        ${v.capsHit.length ? '<p class="hint" style="margin:6px 0 0">Reaches a monthly cap with this plan; the rest goes to your other cards.</p>' : ''}
+        <p style="margin:8px 0 0;font-size:13px">${esc(c.note || '')}</p></div>` : '';
+    return `<div class="cd-row"><div class="cd-head" data-cdpo="${c.id}" style="grid-template-columns:1fr auto"><div class="cd-name">${esc(c.name)}<span class="s">${x.spend ? `${cdMoney(x.spend)} a month on it` : 'Not needed for your spending'} · ${feeTxt}</span></div>
+      <div class="cd-net" style="color:${v.net < 0 ? 'var(--bad)' : 'inherit'}">${cdMoney(v.net)}<span class="s">a year ${open ? '▴' : '▾'}</span></div></div>${det}</div>`;
+  }).join('');
+  $('cdPlan').innerHTML = `<h2 style="margin:0">🧭 Use this card for…</h2>
+    <p class="sub" style="margin:6px 0 0">Worth <b>${cdMoney(r.net)}</b> a year on ${cdMoney(total)} a month${held.length > 1 ? (gain > 50 ? `, <b>${cdMoney(gain)}</b> more than putting everything on ${esc(r.single.card.name)}` : `; putting everything on ${esc(r.single.card.name)} does just as well`) : ''}. Fees of all your cards are counted${r.lounges ? `, plus ${cdMoney(r.lounges)} of lounge visits you’d use` : ''}.</p>
+    ${rows ? `<table class="cd-use">${rows}</table>` : ''}
+    ${r.unrewarded.length ? `<p class="hint" style="margin:10px 0 0">None of your cards earn on ${r.unrewarded.map(k => esc(bname(k).n)).join(', ')}; pay those however suits you.</p>` : ''}
+    <h3 style="margin:18px 0 4px;font-size:14px">Each card with this plan</h3>${cardsHtml}`;
 }
 function cdFoot(){ $('cdFoot').innerHTML = `Card terms checked on ${dShort(CARDS.CHECKED)} against card-comparison sites (CardAdvisor, CardExpress, PickMyCard) after the 2026 changes by HDFC, SBI and Axis. Banks change rewards often, so confirm on the bank’s site before applying. Approval depends on your income and credit score. Welcome offers aren’t counted.`; }
 $('cdSpend').addEventListener('input', e => { const i = e.target.closest('[data-cdk]'); if(!i) return; S.cd.m[i.dataset.cdk] = Math.max(0, +i.value || 0); clearTimeout(cdTimer); cdTimer = setTimeout(() => { save(); cdResults(); }, 250); });
@@ -5863,11 +5976,18 @@ $('cdPrefs').addEventListener('change', e => {
   if(n || c){ save(); cdResults(); }
 });
 $('cdList').addEventListener('click', e => {
-  const r = e.target.closest('[data-cdown]'); if(r){ S.cd.own.splice(+r.dataset.cdown, 1); save(); cdResults(); return; }
   const h = e.target.closest('[data-cdopen]'); if(h){ S.cdOpen[h.dataset.cdopen] = !S.cdOpen[h.dataset.cdopen]; cdResults(); }
 });
 $('cdReset').onclick = () => { if(!S.txns.length){ toast('Add statements in the Spending tab first'); return; } const a = cdSpendAuto(); S.cd.m = {...a.monthly}; save(); renderCards(); toast(a.months ? `Filled in from ${a.months} month${a.months === 1 ? '' : 's'} of statements` : 'No spending found in the last 6 months'); };
-$('cdOwnForm').onsubmit = e => { e.preventDefault(); S.cd.own.push({name: $('cdOwnName').value.trim(), rate: +$('cdOwnRate').value, fee: +$('cdOwnFee').value || 0}); e.target.reset(); save(); S.cdOpen['own-' + (S.cd.own.length - 1)] = true; cdResults(); toast('Added: see where it ranks below'); };
+$('cdOwnForm').onsubmit = e => { e.preventDefault(); const id = 'own-' + Date.now().toString(36); S.cd.own.push({id, name: $('cdOwnName').value.trim(), rate: +$('cdOwnRate').value, fee: +$('cdOwnFee').value || 0}); S.cd.mine.push(id); e.target.reset(); save(); cdResults(); toast('Added to your cards'); };
+$('cdMode').addEventListener('click', e => { const b = e.target.closest('[data-cdm]'); if(!b) return; S.cd.mode = b.dataset.cdm; save(); renderCards(); });
+$('cdPick').addEventListener('click', e => {
+  const x = e.target.closest('[data-cddel]');
+  if(x){ e.stopPropagation(); const id = x.dataset.cddel, o = S.cd.own.find(o => o.id === id); if(o && confirm(`Remove ${o.name}?`)){ S.cd.own = S.cd.own.filter(o => o.id !== id); S.cd.mine = S.cd.mine.filter(i => i !== id); save(); cdResults(); } return; }
+  const b = e.target.closest('[data-cdpick]'); if(!b) return;
+  const id = b.dataset.cdpick; S.cd.mine = S.cd.mine.includes(id) ? S.cd.mine.filter(i => i !== id) : S.cd.mine.concat(id); save(); cdResults();
+});
+$('cdPlan').addEventListener('click', e => { const h = e.target.closest('[data-cdpo]'); if(h){ S.cdOpen['plan:' + h.dataset.cdpo] = !S.cdOpen['plan:' + h.dataset.cdpo]; cdPlan(); } });
 
 function renderLiquid(){
   const L = S.liq = liqData(S.liq);

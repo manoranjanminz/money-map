@@ -262,6 +262,61 @@ const CARDS = (() => {
     return best;
   }
 
+  // Cards you already hold: which card to use for each spend. Spend is handed out in small chunks to whichever card
+  // gains most from the next chunk (so a card's monthly cap sends the rest to the next-best card), then whole spends
+  // are moved between cards if that wins a fee waiver, milestone or lounge access. Fees of cards you hold are counted
+  // either way, so the plan is compared with putting everything on your single best card.
+  function plan(cards, m, p){
+    p = {...DEF_PREFS, ...p};
+    const p0 = {...p, loungeDom: 0, loungeIntl: 0}, keys = ALL.filter(k => m[k] > 0);
+    if(!cards.length || !keys.length) return null;
+    const val = (c, a) => value(c, a, p0).net;
+    const lounges = alloc => {
+      let dom = 0, intl = 0;
+      for(const c of cards){
+        const L = c.lounge; if(!L) continue;
+        const ms = countable(c, alloc[c.id]);
+        const ok = !L.gate || (L.gate.month ? ms >= L.gate.month : L.gate.quarter ? ms * 3 >= L.gate.quarter : true);
+        if(ok){ dom += L.dom || 0; intl += L.intl || 0; }
+      }
+      return Math.min(p.loungeDom, dom) * p.loungeDomValue + Math.min(p.loungeIntl, intl) * p.loungeIntlValue;
+    };
+    const total = alloc => cards.reduce((s, c) => s + val(c, alloc[c.id]), 0) + lounges(alloc);
+    const alloc = Object.fromEntries(cards.map(c => [c.id, {}]));
+    for(const k of keys){
+      const step = Math.max(100, Math.ceil(m[k] / 300 / 100) * 100);
+      let left = m[k];
+      while(left > 0){
+        const ch = Math.min(step, left); let bc = cards[0], bg = -Infinity;
+        for(const c of cards){ const a = alloc[c.id], g = val(c, {...a, [k]: (a[k] || 0) + ch}) - val(c, a); if(g > bg + 1e-9){ bg = g; bc = c; } }
+        alloc[bc.id][k] = (alloc[bc.id][k] || 0) + ch; left -= ch;
+      }
+    }
+    let cur = total(alloc);
+    for(let round = 0; round < 4 && cards.length > 1; round++){
+      let improved = false;
+      for(const k of keys) for(const x of cards) for(const y of cards){
+        const amt = alloc[x.id][k] || 0; if(x === y || !amt) continue;
+        alloc[x.id][k] = 0; alloc[y.id][k] = (alloc[y.id][k] || 0) + amt;
+        const t = total(alloc);
+        if(t > cur + 1){ cur = t; improved = true; } else { alloc[y.id][k] -= amt; alloc[x.id][k] = amt; }
+      }
+      if(!improved) break;
+    }
+    const per = cards.map(c => ({card: c, spend: ALL.reduce((s, k) => s + (alloc[c.id][k] || 0), 0), v: value(c, alloc[c.id], p0)}));
+    const buckets = keys.map(k => ({k, spend: m[k], parts: per.filter(x => alloc[x.card.id][k] > 0).map(x => {
+      const amt = alloc[x.card.id][k], r = (x.v.byBucket[k] || 0) / 12;
+      return {id: x.card.id, card: x.card, amt, reward: r * 12, rate: r / amt * 100};
+    }).sort((a, b) => b.rate - a.rate)}));
+    // the alternative: everything on one card (the others still charge their fees)
+    let single = null;
+    for(const c of cards){
+      const a = Object.fromEntries(cards.map(o => [o.id, o === c ? {...m} : {}])), t = total(a);
+      if(!single || t > single.net) single = {card: c, net: t};
+    }
+    return {alloc, per, buckets, lounges: lounges(alloc), net: cur, single, unrewarded: buckets.filter(b => b.parts.every(x => x.reward < 0.5)).map(b => b.k)};
+  }
+
   // Monthly spend from categorised bank and card transactions (average of the last `months` full months).
   // txns: [{date, amount (spend negative), desc, cat}]
   function fromTransactions(txns, months, today){
@@ -293,6 +348,6 @@ const CARDS = (() => {
     return {monthly: m, months: seen.size, unmapped: Math.round(unmapped / n)};
   }
 
-  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, monthRewards, value, rank, bestPair, fromTransactions, eligible};
+  return {CHECKED, BUCKETS, ALL, LIST, BY, DEF_PREFS, monthRewards, value, rank, bestPair, plan, fromTransactions, eligible};
 })();
 if(typeof module !== 'undefined') module.exports = CARDS;
