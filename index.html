@@ -4871,6 +4871,7 @@ const PRICE_URL = (() => {
   return `https://raw.githubusercontent.com/${m ? m[1] : 'manoranjanminz'}/${m && repo ? repo : 'money-map'}/prices/in.json`;
 })();
 const fhKey = () => { try{ return localStorage.getItem('mm.finnhub') || ''; }catch(e){ return ''; } };
+let fhCalls = [];
 let pricing = false;
 async function getJSON(url){ const r = await fetch(url, {cache: 'no-store'}); if(!r.ok) throw new Error(r.status); return r.json(); }
 /* When prices are fetched. force: the ↻ button, everything now. fresh: opening the app or coming back to it, live
@@ -4898,16 +4899,25 @@ async function refreshPrices(force, fresh){
       catch(e){ errs.push('the live gold price'); }
     }
     const key = fhKey();
-    if(syms.length && key && (force || fresh && now - (at.us || 0) > 6e4 || !at.us || now - at.us > 10 * 6e4)){
-      const us = {}; let bad = 0;
-      for(let i = 0; i < syms.length; i += 8){   // a few at a time, well inside the free limit of 60 a minute
-        await Promise.all(syms.slice(i, i + 8).map(async sym => {
+    // Finnhub's free plan allows 60 requests a minute and there is one request per stock, so: never re-ask for a stock
+    // quoted in the last minute, stay under 55 requests in any minute, keep each stock's last good quote when a request
+    // fails, and pick up the rest on the next minute's check
+    const usOld = L.us || {}, qAt = L.usAt || (L.usAt = {});
+    const due = syms.filter(sym => !usOld[sym] || !qAt[sym] || now - qAt[sym] > (force || fresh ? 6e4 : 10 * 6e4));
+    if(due.length && key && (force || fresh || L.usPending || !at.us || now - at.us > 10 * 6e4)){
+      const us = {...usOld}; let bad = 0, got = 0, left = 0;
+      fhCalls = fhCalls.filter(t => now - t < 6e4);
+      for(let i = 0; i < due.length; i += 8){   // a few at a time
+        const batch = due.slice(i, i + 8).filter(() => fhCalls.length < 55 ? (fhCalls.push(Date.now()), true) : (left++, false));
+        await Promise.all(batch.map(async sym => {
           try{ const q = await getJSON(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(sym)}&token=${encodeURIComponent(key)}`);
-            if(q && q.c > 0) us[sym] = [q.c, isoDay(new Date((q.t || now / 1000) * 1000))]; else bad++; }
+            if(q && q.c > 0){ us[sym] = [q.c, isoDay(new Date((q.t || now / 1000) * 1000))]; qAt[sym] = Date.now(); got++; } else bad++; }
           catch(e){ bad++; }
         }));
       }
-      if(Object.keys(us).length){ L.us = us; at.us = now; L.usMissing = bad; } else errs.push('US quotes (check your Finnhub key)');
+      L.us = us; L.usPending = left > 0 || bad > 0 && got > 0;
+      L.usMissing = syms.filter(sym => !us[sym]).length;
+      if(got) at.us = now; else if(!Object.keys(us).length) errs.push('US quotes (check your Finnhub key)');
     }
   } finally { pricing = false; }
   const changed = Object.values(at).some(v => v === now);
@@ -4926,7 +4936,7 @@ function renderPriceStatus(){
   const t = ms => ms ? new Date(ms).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '';
   const ia = L.inAsOf || {};
   $('ivPrices').innerHTML = `<div class="src"><span>${L.in && Object.keys(L.in).length ? '✅' : '○'}</span><div><b>Indian shares, ETFs and funds</b><div class="meta">${L.in && Object.keys(L.in).length ? `Closing prices of ${dShort(ia.nse || ia.bse)} (${ia.nse ? 'NSE' : 'BSE'}), fund NAVs of ${dShort(ia.amfi)} · checked ${t(at.in)}` : 'Updated every weekday evening from NSE and AMFI.'}</div></div><span></span></div>
-    ${hasUs ? `<div class="src"><span>${L.us && Object.keys(L.us).length && key ? '✅' : '○'}</span><div><b>US stocks</b><div class="meta">${key ? (L.us && Object.keys(L.us).length ? `Live quotes from Finnhub · ${t(at.us)}${L.usMissing ? ` · ${L.usMissing} not found` : ''}` : 'Waiting for the first quotes…') : 'Add a free Finnhub key for live US prices. Until then US values come from your monthly INDmoney statement.'}${L.fx ? ` · ₹${L.fx.rate}/$ (${dShort(L.fx.date)})` : ''}</div>
+    ${hasUs ? `<div class="src"><span>${L.us && Object.keys(L.us).length && key ? '✅' : '○'}</span><div><b>US stocks</b><div class="meta">${key ? (L.us && Object.keys(L.us).length ? `Live quotes from Finnhub for ${Object.keys(L.us).filter(k => (((S.inv.src.us || {}).holdings) || []).some(h => h.symbol === k)).length} of ${((S.inv.src.us || {}).holdings || []).length} stocks · ${t(at.us)}${L.usMissing ? ` · ${L.usMissing} at the statement price` : ''}${L.usPending ? ' · the rest follow within a minute (Finnhub allows 60 a minute)' : ''}` : 'Waiting for the first quotes…') : 'Add a free Finnhub key for live US prices. Until then US values come from your monthly INDmoney statement.'}${L.fx ? ` · ₹${L.fx.rate}/$ (${dShort(L.fx.date)})` : ''}</div>
       <form class="pw" id="fhForm" style="margin-top:6px"><input id="fhKey" type="password" autocomplete="off" placeholder="${key ? 'Key saved. Paste a new one to replace it' : 'Paste your Finnhub API key'}" aria-label="Finnhub API key"><button class="btn">${key ? 'Replace' : 'Save'}</button>${key ? '<button type="button" class="btn ghost" id="fhDel">Remove</button>' : ''}</form>
       ${key ? '' : '<div class="hint" style="margin-top:4px">Get one free in a minute at <a href="https://finnhub.io/register" target="_blank" rel="noopener">finnhub.io/register</a>, then copy the API key from your dashboard. It stays on this device only.</div>'}</div><span></span></div>` : ''}
     ${(() => { if(!S.inv.holdings.some(x => x.cls === 'gold')) return ''; const r = goldRate(24), r22 = goldRate(22);
@@ -4934,7 +4944,7 @@ function renderPriceStatus(){
     <div class="row2" style="justify-content:flex-end"><span class="hint" style="flex:1">${L.err ? `⚠️ Couldn’t get ${esc(L.err)}. Showing the last prices.` : ''}</span><button class="btn" id="btnPx" style="font-size:13px" ${pricing ? 'disabled' : ''}>${pricing ? 'Updating…' : '↻ Update prices'}</button></div>`;
   $('btnPx').onclick = () => refreshPrices(true);
   if($('fhForm')) $('fhForm').onsubmit = e => { e.preventDefault(); const v = $('fhKey').value.trim(); if(!v) return; try{ localStorage.setItem('mm.finnhub', v); }catch(err){} refreshPrices(true); toast('Key saved on this device'); };
-  if($('fhDel')) $('fhDel').onclick = () => { try{ localStorage.removeItem('mm.finnhub'); }catch(e){} S.inv.live.us = {}; invRebuild(); save(); renderInvest(); toast('Key removed'); };
+  if($('fhDel')) $('fhDel').onclick = () => { try{ localStorage.removeItem('mm.finnhub'); }catch(e){} S.inv.live.us = {}; S.inv.live.usAt = {}; invRebuild(); save(); renderInvest(); toast('Key removed'); };
 }
 
 /* reading statements: the password lives only in memory for this session */
