@@ -4655,7 +4655,7 @@ function drawGrowth(el, P){
   if(hasB) svg += `<path d="${line(p => p.bench != null ? p.bench : p.value)}" fill="none" stroke="var(--c2)" stroke-width="1.5" stroke-linejoin="round" opacity="0.9"/>`;
   svg += `<path d="${line(p => p.value)}" fill="none" stroke="var(--c1)" stroke-width="2" stroke-linejoin="round"/>`;
   svg += `<circle cx="${x(n - 1)}" cy="${y(P[n - 1].value)}" r="4" fill="var(--c1)" stroke="var(--surface)" stroke-width="2"/>`;
-  svg += `<g id="grX" style="display:none" pointer-events="none"><line y1="${padT}" y2="${Hh - padB}" stroke="var(--text-2)" stroke-width="1"/><circle r="4.5" fill="var(--c1)" stroke="var(--surface)" stroke-width="2"/><circle r="4" fill="var(--surface)" stroke="var(--text-2)" stroke-width="2"/></g>`;
+  svg += `<g id="grX" style="display:none" pointer-events="none"><line y1="${padT}" y2="${Hh - padB}" stroke="var(--text-2)" stroke-width="1"/><circle r="4.5" fill="var(--c1)" stroke="var(--surface)" stroke-width="2"/><circle r="4" fill="var(--surface)" stroke="var(--text-2)" stroke-width="2"/>${hasB ? '<circle r="4" fill="var(--c2)" stroke="var(--surface)" stroke-width="2"/>' : ''}</g>`;
   const cw = (W - padL - padR) / Math.max(1, n - 1);
   P.forEach((p, i) => {
     const g = p.value - p.invested, dl = new Date(p.date + 'T00:00:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'});
@@ -4663,7 +4663,7 @@ function drawGrowth(el, P){
     svg += `<rect x="${(x(i) - cw / 2).toFixed(1)}" y="${padT}" width="${cw.toFixed(1)}" height="${Hh - padT - padB}" fill="transparent" data-gi="${i}" data-tip="${tip.replace(/"/g, '&quot;')}"/>`;
   });
   el.innerHTML = svg + '</svg>';
-  el._pts = P.map((p, i) => [x(i), y(p.value), y(p.invested)]);
+  el._pts = P.map((p, i) => [x(i), y(p.value), y(p.invested), p.bench != null ? y(p.bench) : null]);
 }
 // crosshair follows the pointer (and a tap on phones)
 ['mouseover', 'click'].forEach(ev => $('ivGrow').addEventListener(ev, e => {
@@ -4672,6 +4672,7 @@ function drawGrowth(el, P){
   const [px, yv, yi] = el._pts[+r.dataset.gi], c = g.querySelectorAll('circle');
   g.style.display = ''; g.querySelector('line').setAttribute('x1', px); g.querySelector('line').setAttribute('x2', px);
   c[0].setAttribute('cx', px); c[0].setAttribute('cy', yv); c[1].setAttribute('cx', px); c[1].setAttribute('cy', yi);
+  if(c[2]){ const yb = el._pts[+r.dataset.gi][3]; c[2].style.display = yb == null ? 'none' : ''; if(yb != null){ c[2].setAttribute('cx', px); c[2].setAttribute('cy', yb); } }
 }));
 $('ivGrow').addEventListener('mouseleave', () => { const g = $('grX'); if(g) g.style.display = 'none'; });
 $('ivGrowSeg').addEventListener('click', e => { const b = e.target.closest('[data-gr]'); if(b){ S.ivGr = b.dataset.gr; renderGrowth(); } });
