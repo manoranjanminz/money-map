@@ -2578,6 +2578,7 @@ const CARDS = (() => {
     {k: 'grocApp', n: 'Groceries on apps', e: '🛒'},
     {k: 'grocShop', n: 'Groceries in shops', e: '🧺'},
     {k: 'travel', n: 'Flights & hotels', e: '✈️'},
+    {k: 'rail', n: 'Train tickets (IRCTC)', e: '🚆'},
     {k: 'fuel', n: 'Fuel', e: '⛽'},
     {k: 'telecom', n: 'Mobile, broadband & DTH', e: '📱'},
     {k: 'utilities', n: 'Electricity, gas & water', e: '💡'},
@@ -2602,8 +2603,8 @@ const CARDS = (() => {
   const LIST = [
     {id: 'sbi-cashback', name: 'SBI Card Cashback', bank: 'SBI Card', unit: '%', type: 'cashback',
       rules: [{b: ONLINE, r: 5, cap: 'on', over: 'zero'}], caps: {on: 2000, off: 2000}, base: 1, baseCap: 'off', baseOver: 'zero',
-      none: ['fuel', 'rent', 'utilities', 'telecom', 'insurance', 'education'], fee: 999, join: 999, waiver: 200000, forex: 3.5,
-      best: '5% on almost any online spend', note: 'From April 2026: 5% online capped at ₹2,000 and 1% offline capped at ₹2,000 a statement cycle; spend past a cap earns nothing. No cashback on fuel, rent, bills, insurance, education, gaming, tolls or tax payments.',
+      none: ['fuel', 'rent', 'utilities', 'telecom', 'insurance', 'education', 'rail'], fee: 999, join: 999, waiver: 200000, forex: 3.5,
+      best: '5% on almost any online spend', note: 'From April 2026: 5% online capped at ₹2,000 and 1% offline capped at ₹2,000 a statement cycle; spend past a cap earns nothing. No cashback on fuel, rent, bills, insurance, education, railways, gaming, tolls or tax payments.',
       src: 'https://www.pickmycard.in/cards/sbi-cashback'},
     {id: 'hdfc-millennia', name: 'HDFC Millennia', bank: 'HDFC Bank', unit: '%', type: 'cashback',
       rules: [{b: ['amazon', 'flipkart', 'food'], r: 5, cap: 'a'}], caps: {a: 1000, b: 1000}, base: 1, baseCap: 'b', baseOver: 'zero',
@@ -2657,12 +2658,12 @@ const CARDS = (() => {
       best: 'Up to 7.25% at BPCL pumps', note: '25 points per ₹100 at BPCL pumps (6.25%, capped 2,500 points a cycle) plus the 1% surcharge waiver; 10 points per ₹100 on dining and groceries; 1 point elsewhere; 1 point = ₹0.25. Pick “BPCL” under fuel for this to count.',
       src: 'https://cardexpress.in/best-fuel-credit-cards'},
     {id: 'idfc-select', name: 'IDFC FIRST Select', bank: 'IDFC FIRST Bank', unit: 'pts', type: 'points', pv: {cash: 0.25, travel: 0.25},
-      tiers: [{upto: 20000, r: 3}, {r: 10}], low: ['utilities', 'telecom', 'insurance', 'education'], lowR: 3,
+      tiers: [{upto: 20000, r: 3}, {r: 10}], low: ['utilities', 'telecom', 'insurance', 'education', 'rail'], lowR: 3,
       none: ['fuel', 'rent'], fee: 0, join: 0, forex: 0, intlR: 10, lounge: {dom: 4, gate: {month: 20000}},
       best: 'Lifetime free, 0% forex, 2.5% once you spend ₹20,000 a month', note: 'Lifetime free. 3X points (0.75%) on the first ₹20,000 a month and 10X (2.5%) above that; bills and insurance stay at 3X; 1 point = ₹0.25. No mark-up abroad. One lounge visit a quarter after ₹20,000 spend the month before.',
       src: 'https://cardexpress.in/reviews/idfc-first-select'},
     {id: 'idfc-wealth', name: 'IDFC FIRST Wealth', bank: 'IDFC FIRST Bank', unit: 'pts', type: 'points', pv: {cash: 0.25, travel: 0.25},
-      tiers: [{upto: 20000, r: 3}, {r: 10}], low: ['utilities', 'telecom', 'insurance', 'education'], lowR: 3,
+      tiers: [{upto: 20000, r: 3}, {r: 10}], low: ['utilities', 'telecom', 'insurance', 'education', 'rail'], lowR: 3,
       none: ['fuel', 'rent'], fee: 0, join: 0, forex: 0, intlR: 10, lounge: {dom: 4, intl: 4, gate: {month: 20000}},
       best: 'Lifetime free premium card, 0% forex', note: 'Lifetime free; needs a higher income than Select. Same points as Select, plus international lounges and golf. One domestic and one international lounge visit a quarter after ₹20,000 spend the month before.',
       src: 'https://cardexpress.in/reviews/idfc-wealth'},
@@ -2701,6 +2702,73 @@ const CARDS = (() => {
       lounge: {dom: Infinity, intl: 4},
       best: 'EDGE Miles for airline and hotel transfers', note: '2 EDGE Miles per ₹100, 5 on direct flight and hotel bookings; a mile is worth about ₹1 on Travel Edge. Milestone miles at ₹3, 7.5 and 15 lakh a year. No fee waiver. Reported closed to new applicants in 2026.',
       src: 'https://cardexpress.in/cards/axis-atlas'},
+
+    {id: 'irctc-sbi', name: 'IRCTC SBI Card (RuPay / Platinum)', bank: 'SBI Card', unit: 'pts', type: 'IRCTC points', pv: {cash: 1, travel: 1},
+      rules: [{b: ['rail'], r: 10}], base: 0.8, none: ['fuel', 'rent'], fee: 500, join: 500, forex: 3.5,
+      best: 'Up to 10% back on AC train tickets on IRCTC', note: 'Up to 10% back as points on AC1, AC2, AC3, Executive and Chair Car tickets booked on the IRCTC website or app (counted on the base fare; sleeper and general earn the normal rate). 1 point per ₹125 elsewhere. A point is worth ₹1 on IRCTC tickets. 4 railway lounge visits a year and no IRCTC transaction charge. Nothing on fuel, rent or wallet loads.',
+      src: 'https://www.sbicard.com/en/personal/credit-cards/travel/irctc-rupay-sbi-card.page'},
+    {id: 'irctc-sbi-premier', name: 'IRCTC SBI Card Premier', bank: 'SBI Card', unit: 'pts', type: 'IRCTC points', pv: {cash: 1, travel: 1},
+      rules: [{b: ['rail'], r: 10}, {b: ['dining', 'utilities'], r: 2.4}], base: 0.8, none: ['fuel', 'rent'], fee: 1499, join: 1499, waiver: 200000, forex: 3.5,
+      best: 'Up to 10% on AC train tickets, 3X on dining and bills', note: 'Up to 10% back as points on AC-class and chair car tickets on IRCTC (on the base fare), 3 points per ₹125 on dining and bills set up as standing instructions, 1 per ₹125 elsewhere; 1 point = ₹1 on IRCTC. 1,500 points when you pay the first fee; 2,500 points at ₹50,000 of yearly travel spend (not counted here). 8 railway lounge visits a year. Accident cover was withdrawn in July 2025.',
+      src: 'https://cardadvisor.in/articles/irctc-sbi-card-premier-credit-card-review-2026'},
+    {id: 'axis-ace', name: 'Axis Ace', bank: 'Axis Bank', unit: '%', type: 'cashback', closed: true,
+      rules: [{b: ['utilities', 'telecom'], r: 5, cap: 'a'}, {b: ['food'], r: 4, cap: 'a'}], caps: {a: 500}, base: 1.5,
+      none: ['fuel', 'rent'], fee: 499, join: 499, waiver: 200000, forex: 3.5, lounge: {dom: 4, gate: {quarter: 50000}},
+      best: '5% on bills via Google Pay, 1.5% on everything else', note: '5% on bills and recharges paid through Google Pay and 4% on Swiggy, Zomato and Ola, sharing one ₹500 cap a statement cycle; 1.5% uncapped elsewhere. Pay bills through Google Pay for the 5%. Axis has stopped taking new applications.',
+      src: 'https://cardadvisor.in/cards/axis-ace'},
+    {id: 'hdfc-pixel-play', name: 'HDFC Pixel Play', bank: 'HDFC Bank', unit: '%', type: 'cashback',
+      rules: [{b: ['food', 'dining'], r: 5, cap: 'd'}, {b: ['amazon', 'flipkart'], r: 5, cap: 's'}], caps: {d: 500, s: 500}, base: 1,
+      none: ['fuel', 'rent', 'education'], fee: 500, join: 500, waiver: 100000, forex: 3.5,
+      best: '5% on two categories you pick', note: '5% on two packs you choose in PayZapp (counted here as the dining and shopping packs), each capped at 500 CashPoints a month; a separate 3% on one of PayZapp, Amazon or Flipkart and 5% on SmartBuy; 1% elsewhere. Nothing on fuel, rent, EMIs, wallet loads or government spends.',
+      src: 'https://www.pickmycard.in/cards/hdfc-pixel-play'},
+    {id: 'hdfc-moneyback-plus', name: 'HDFC MoneyBack+', bank: 'HDFC Bank', unit: '%', type: 'cashback',
+      rules: [{b: ['amazon', 'flipkart', ['food', p => foodShare(p, 'swiggy')], ['grocApp', p => grocShare(p, 'bigbasket')]], r: 2.5, cap: 'a'}], caps: {a: 625}, base: 0.25,
+      none: ['fuel', 'rent', 'education'], fee: 500, join: 500, waiver: 50000, forex: 3.5, milestones: [{per: 'quarter', spend: 50000, value: 500}],
+      best: '2.5% on Amazon, Flipkart, Swiggy, BigBasket', note: 'After the May 2026 cut: 10X CashPoints (2.5%) on Amazon, Flipkart, Swiggy, BigBasket and Reliance Smart, capped; 0.25% elsewhere. ₹500 voucher each quarter you spend ₹50,000. Often issued lifetime free to HDFC customers.',
+      src: 'https://cardexpress.in/reviews/hdfc-moneyback-plus'},
+    {id: 'icici-coral', name: 'ICICI Coral', bank: 'ICICI Bank', unit: 'pts', type: 'points', pv: {cash: 0.25, travel: 0.25},
+      rules: [{b: ['utilities', 'insurance'], r: 1}], base: 2, none: ['fuel', 'rent'], fee: 500, join: 500, waiver: 150000, forex: 3.5,
+      lounge: {dom: 4, gate: {quarter: 75000}},
+      best: 'Simple starter card, points on bills and insurance too', note: '2 points per ₹100 (about 0.5%), 1 per ₹100 on utilities and insurance; 1 point ≈ ₹0.25. One domestic lounge visit a quarter after ₹75,000 spend the quarter before. HPCL fuel surcharge waiver.',
+      src: 'https://cardadvisor.in/cards/icici-coral'},
+    {id: 'idfc-millennia', name: 'IDFC FIRST Millennia', bank: 'IDFC FIRST Bank', unit: 'pts', type: 'points', pv: {cash: 0.25, travel: 0.25},
+      rules: [{b: ['dining', 'travel'], r: 5}, {b: ['utilities', 'telecom', 'insurance', 'rail'], r: 0.5}], base: 1.5, intlR: 5,
+      none: ['fuel', 'rent'], fee: 0, join: 0, forex: 0,
+      best: 'Lifetime free, 0% forex', note: 'Lifetime free. 10 points per ₹200 on dining, travel and spends abroad (1.25%), 1 per ₹200 on bills, insurance and railways, 3 per ₹200 elsewhere; 1 point = ₹0.25. No mark-up abroad. From June 2026 points expire after two years and only spends up to your credit limit earn.',
+      src: 'https://cardadvisor.in/banks/idfc-first-bank-credit-cards'},
+    {id: 'icici-hpcl-super-saver', name: 'ICICI HPCL Super Saver', bank: 'ICICI Bank', unit: '%', type: 'cashback',
+      rules: [{b: [['fuel', p => p.fuelBrand === 'hpcl' ? 1 : 0]], r: 4, cap: 'f', over: 'zero'}], caps: {f: 200}, base: 0.5, fuelWaiver: 1,
+      none: ['rent'], fee: 500, join: 500, waiver: 150000, forex: 3.5,
+      best: 'Up to 5% at HPCL pumps', note: '4% cashback at HPCL pumps (up to ₹200 a month), plus the 1% surcharge waiver and extra back through the HP Pay app; 2 points per ₹100 elsewhere (about 0.5%). Also 5% as points on departmental stores and bills, with a low cap (not counted here). Pick “HPCL” under fuel for this to count.',
+      src: 'https://cardexpress.in/best-fuel-credit-cards'},
+    {id: 'icici-sapphiro', name: 'ICICI Sapphiro', bank: 'ICICI Bank', unit: 'pts', type: 'points', pv: {cash: 0.25, travel: 0.25},
+      rules: [{b: ['utilities', 'insurance'], r: 1}], base: 2, intlR: 4, none: ['fuel', 'rent'], fee: 3500, join: 6500, waiver: 600000, forex: 3.5,
+      lounge: {dom: 16, gate: {quarter: 75000}, intl: 2},
+      best: 'Lounges for a monthly flyer, fee waived at ₹6 lakh', note: '2 points per ₹100 at home (about 0.5%), 4 abroad, 1 on bills and insurance; 1 point ≈ ₹0.25. Four domestic lounge visits a quarter after ₹75,000 spend the quarter before, 2 international visits a year, golf. ₹6,500 to join (with welcome vouchers), ₹3,500 a year after.',
+      src: 'https://cardadvisor.in/cards/icici-sapphiro'},
+    {id: 'amex-plat-travel', name: 'Amex Platinum Travel', bank: 'American Express', unit: 'pts', type: 'points', pv: {cash: 0.3, travel: 0.5},
+      base: 2, none: ['fuel', 'rent', 'insurance', 'utilities', 'telecom'], fee: 5000, join: 3500, forex: 3.5,
+      milestones: [{per: 'year', spend: 700000, pts: 40000}], lounge: {dom: 8, gate: {quarter: 100000}},
+      best: 'Travel vouchers once you spend ₹7 lakh a year', note: '1 point per ₹50; points are worth about ₹0.50 on travel. From March 2026 the big yearly milestone (points plus a Taj voucher) needs ₹7 lakh of spend (was ₹4 lakh); counted here as 40,000 points. Two domestic lounge visits a quarter after ₹1 lakh spend the quarter before.',
+      src: 'https://cardexpress.in/reviews/amex-plat-travel'},
+    {id: 'axis-magnus', name: 'Axis Magnus', bank: 'Axis Bank', unit: 'pts', type: 'EDGE points', pv: {cash: 0.2, travel: 0.4},
+      tiers: [{upto: 150000, r: 6}, {r: 17.5}], low: [], lowR: 0, none: ['fuel', 'rent'], fee: 12500, join: 12500, waiver: 2500000, forex: 2,
+      lounge: {dom: Infinity, gate: {quarter: 50000}, intl: Infinity},
+      best: 'For ₹1.5 lakh+ a month spenders; unlimited lounges', note: '12 EDGE points per ₹200, and 35 per ₹200 on spend above ₹1.5 lakh in a calendar month; points transfer 5:2 to airline partners (about ₹0.40 each) or about ₹0.20 as vouchers. Unlimited international lounges; domestic needs ₹50,000 spend in the previous three months. Fee waived only at ₹25 lakh a year.',
+      src: 'https://cardadvisor.in/articles/axis-magnus-credit-card-review-2026'},
+    {id: 'tata-neu-plus', name: 'Tata Neu Plus HDFC', bank: 'HDFC Bank', unit: '%', type: 'NeuCoins',
+      rules: [{b: [['grocApp', p => grocShare(p, 'bigbasket')]], r: 2}], base: 1,
+      none: ['fuel', 'rent'], fee: 499, join: 499, waiver: 100000, forex: 3.5, lounge: {dom: 4, gate: {quarter: 50000}},
+      best: '2% on Tata brands, 1% everywhere', note: '2% NeuCoins on Tata brands (BigBasket, Croma, Tata CLiQ, 1mg, Westside), up to 7% on Tata Neu app orders with NeuPass, 1% elsewhere; NeuCoins are worth ₹1 only in the Tata Neu app. One lounge visit a quarter after ₹50,000 spend.',
+      src: 'https://www.pickmycard.in/cards/tata-neu-plus-hdfc'},
+    {id: 'sbi-simplysave', name: 'SBI SimplySAVE', bank: 'SBI Card', unit: 'pts', type: 'points', pv: {cash: 0.25, travel: 0.25},
+      rules: [{b: ['dining', 'grocShop', 'grocApp'], r: 6.67}], base: 1.33, none: ['fuel', 'rent'], fee: 499, join: 499, waiver: 100000, forex: 3.5,
+      best: '10X on dining, groceries and movies', note: '10 points per ₹150 on dining, movies, groceries and departmental stores (about 1.67%), 2 per ₹150 elsewhere; 1 point = ₹0.25.',
+      src: 'https://cardadvisor.in/banks/sbi-credit-cards'},
+    {id: 'au-lit', name: 'AU LIT', bank: 'AU Small Finance Bank', unit: 'pts', type: 'points', pv: {cash: 0.25, travel: 0.25},
+      base: 1, none: ['fuel', 'rent'], fee: 0, join: 0, forex: 3.5,
+      best: 'Lifetime free; extra features bought separately', note: 'Lifetime free; 1 point per ₹100 (about 0.25%), up to 10,000 points a cycle. Higher rewards and lounges are paid add-ons you switch on for 90 days at a time (not counted here).',
+      src: 'https://www.pickmycard.in/cards/au-lit'},
   ];
   const BY = Object.fromEntries(LIST.map(c => [c.id, c]));
 
@@ -2895,7 +2963,7 @@ const CARDS = (() => {
       else if(c === 'Food & Dining') k = /zomato|eternal|swiggy|bundl/.test(d) ? 'food' : 'dining';
       else if(c === 'Shopping') k = /amazon/.test(d) ? 'amazon' : /flipkart|myntra/.test(d) ? 'flipkart' : 'online';
       else if(c === 'Subscriptions & Fun') k = 'online';
-      else if(c === 'Travel') k = /railway|irctc|bus|redbus/.test(d) ? 'online' : 'travel';
+      else if(c === 'Travel') k = /railway|irctc/.test(d) ? 'rail' : /bus|redbus|abhibus/.test(d) ? 'online' : 'travel';
       else if(c === 'Transport & Fuel') k = /petrol|fuel|bpcl|hpcl|iocl|indian oil|bharat petroleum|hindustan petroleum|filling|service station|shell/.test(d) ? 'fuel' : /uber|ola|ani technologies|rapido|roppen/.test(d) ? 'online' : 'offline';
       else if(c === 'Bills & Utilities') k = /jio|airtel|vodafone|vi |bsnl|broadband|dth|tata play|act fibernet|hathway/.test(d) ? 'telecom' : 'utilities';
       else if(c === 'Rent & Housing') k = 'rent';
@@ -5884,7 +5952,7 @@ function renderCards(){
     <div class="cd-pref"><span class="lbl">Amazon Prime?</span>${seg('prime', [[true, 'Yes'], [false, 'No']])}</div>
     <div class="cd-pref"><span class="lbl">Food delivery on</span>${seg('foodApp', [['swiggy', 'Swiggy'], ['zomato', 'Zomato'], ['both', 'Both']])}</div>
     <div class="cd-pref"><span class="lbl">Grocery app</span>${seg('grocApp', [['blinkit', 'Blinkit'], ['instamart', 'Instamart'], ['bigbasket', 'BigBasket'], ['zepto', 'Zepto']])}</div>
-    <div class="cd-pref"><span class="lbl">Fuel mostly at</span>${seg('fuelBrand', [['bpcl', 'BPCL'], ['other', 'Others']])}</div>
+    <div class="cd-pref"><span class="lbl">Fuel mostly at</span>${seg('fuelBrand', [['bpcl', 'BPCL'], ['hpcl', 'HPCL'], ['other', 'Others']])}</div>
     <div class="cd-pref"><span class="lbl">Airtel mobile or broadband?</span>${seg('airtel', [[true, 'Yes'], [false, 'No']])}</div>
     <div class="cd-pref"><span class="lbl">Lounge visits a year</span><label>in India <input type="number" min="0" max="50" data-cdn="loungeDom" value="${P.loungeDom}"></label><label>abroad <input type="number" min="0" max="50" data-cdn="loungeIntl" value="${P.loungeIntl}"></label></div>
     <div class="cd-pref cd-only-find"><span class="lbl">Yearly fee up to</span>${seg('maxFee', [['0', 'Free only'], ['1000', '₹1,000'], ['2500', '₹2,500'], ['5000', '₹5,000'], ['any', 'Any']])}</div>
