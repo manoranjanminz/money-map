@@ -314,6 +314,8 @@ td.desc{cursor:pointer}
 .pinrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .pinrow input,#ruleQ{font-size:16px;padding:9px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit}
 .pinrow input{width:120px}
+.pinf{display:flex;flex-direction:column;gap:8px;max-width:420px}
+.pinf input{font-size:16px;padding:9px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit}
 .pinrow input::placeholder{letter-spacing:0}
 /* spending / investments switch */
 .viewrow{display:flex;align-items:center;gap:10px;margin:-8px 0 18px}
@@ -840,6 +842,7 @@ td.desc{cursor:pointer}
       <p class="hint">Your data is stored only in this browser on this device. Download a backup now and then. A full backup contains all your transactions, every category choice and your investments, so you can restore it on another phone or computer.</p>
       <div class="row2"><button class="btn primary" id="btnBackup">Back up everything</button><button class="btn" id="btnBackupSp">Spending only</button><button class="btn" id="btnBackupIv">Investments only</button></div>
       <div class="row2"><button class="btn" id="btnRestore">Restore from backup</button><span class="hint">Restoring replaces only what's in the file: a spending backup leaves your investments alone, and the other way round.</span></div>
+      <div id="bkLock" style="margin-top:10px"></div>
       <div class="hint" id="backupInfo" style="margin-top:8px"></div>
     </section>
     <section>
@@ -3435,6 +3438,50 @@ const LIQ = (() => {
 if(typeof module !== 'undefined') module.exports = LIQ;
 </script>
 <script>
+/* ===== Money Map: passphrase-encrypted backups (pure functions, no DOM) =====
+   A backup file can be locked with a passphrase so it is safe to keep on Google Drive or send to yourself.
+   AES-256-GCM, key derived from the passphrase with PBKDF2-SHA256. Uses WebCrypto (browsers, Node 20+). */
+const VAULT = (() => {
+  const ITER = 600000;            // PBKDF2 rounds (OWASP 2023 guidance for SHA-256); about a second on a phone
+  const FORMAT = 'money-map-encrypted';
+  const cr = () => globalThis.crypto;
+  const b64 = u8 => { let s = ''; for(let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0));
+
+  async function keyFrom(pass, salt, iter){
+    const base = await cr().subtle.importKey('raw', new TextEncoder().encode(pass.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+    return cr().subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter}, base, {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
+  }
+  // true for a parsed backup file that is locked
+  function isLocked(obj){ return !!obj && typeof obj === 'object' && obj.format === FORMAT; }
+
+  // text → the JSON text of a locked file
+  async function lock(text, pass, opts){
+    if(!pass) throw new Error('A passphrase is needed');
+    const iter = (opts && opts.iter) || ITER;
+    const salt = cr().getRandomValues(new Uint8Array(16)), iv = cr().getRandomValues(new Uint8Array(12));
+    const key = await keyFrom(pass, salt, iter);
+    const ct = new Uint8Array(await cr().subtle.encrypt({name: 'AES-GCM', iv}, key, new TextEncoder().encode(text)));
+    return JSON.stringify({format: FORMAT, v: 1, kdf: 'PBKDF2-SHA256', iter, cipher: 'AES-256-GCM',
+      salt: b64(salt), iv: b64(iv), data: b64(ct), savedAt: new Date().toISOString()});
+  }
+
+  // parsed locked file → the original text. Throws {code:'wrong'} for a wrong passphrase or a damaged file.
+  async function unlock(obj, pass){
+    if(!isLocked(obj)) throw new Error('Not a locked Money Map backup');
+    if(obj.v !== 1) throw Object.assign(new Error('This backup was made by a newer version of Money Map. Update the app and try again.'), {code: 'version'});
+    try{
+      const key = await keyFrom(pass || '', unb64(obj.salt), obj.iter);
+      const pt = await cr().subtle.decrypt({name: 'AES-GCM', iv: unb64(obj.iv)}, key, unb64(obj.data));
+      return new TextDecoder().decode(pt);
+    }catch(e){ throw Object.assign(new Error('That passphrase didn’t work.'), {code: 'wrong'}); }
+  }
+
+  return {ITER, FORMAT, isLocked, lock, unlock};
+})();
+if(typeof module !== 'undefined') module.exports = VAULT;
+</script>
+<script>
 /* ===================== UI ===================== */
 const $ = id => document.getElementById(id);
 const LS_KEY = 'moneymap.v1';
@@ -3568,7 +3615,8 @@ function loadScript(src){
     document.head.appendChild(s);
   });
 }
-const XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+// SheetJS from its own CDN: cdnjs stopped at 0.18.5, which has known flaws (CVE-2023-30533, CVE-2024-22363)
+const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
 const PDF_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 const PDFW_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
@@ -3603,7 +3651,7 @@ async function readPdf(file, password){
   await loadScript(PDF_URL);
   const lib = window.pdfjsLib;
   lib.GlobalWorkerOptions.workerSrc = PDFW_URL;
-  const pdf = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer()), password}).promise;
+  const pdf = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer()), password, isEvalSupported: false}).promise;
   const lines = [];
   for(let p = 1; p <= pdf.numPages; p++){
     const page = await pdf.getPage(p);
@@ -4952,7 +5000,7 @@ let invPw = null, invLocked = [];
 async function pdfLinesOf(file, password){
   await loadScript(PDFW_URL); await loadScript(PDF_URL);
   const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = PDFW_URL;
-  const pdf = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer()), password}).promise;
+  const pdf = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer()), password, isEvalSupported: false}).promise;
   const lines = [];
   for(let p = 1; p <= pdf.numPages; p++){
     const tc = await (await pdf.getPage(p)).getTextContent(), rows = [];
@@ -5650,12 +5698,22 @@ async function offerFile(filename, data){
 }
 const today = () => new Date().toISOString().slice(0, 10);
 // part: 'all' | 'spend' | 'invest'. A spending backup leaves out investments; an investments backup has only them.
-async function backup(part){
+async function backup(part, plain){
+  const pass = bkPass();
+  if(!pass && !plain){   // first time: offer to lock it, or save it unlocked this once
+    if($('settings').classList.contains('hidden')) openSettings();
+    return bkForm({part});
+  }
   const snap = snapshot(); snap.lastBackup = new Date().toISOString(); snap.part = part;
   if(part === 'spend') delete snap.inv;
   const data = part === 'invest' ? {v: 2, part, savedAt: snap.savedAt, inv: snap.inv} : snap;
   const name = {all: 'backup', spend: 'spending', invest: 'investments'}[part];
-  if(await offerFile(`money-map-${name}-${today()}.json`, JSON.stringify(data))){
+  let text = JSON.stringify(data);
+  if(pass && !plain){
+    try{ toast('Locking your backup…'); text = await VAULT.lock(text, pass); }
+    catch(e){ toast('Couldn’t lock the backup on this device: ' + (e && e.message || 'unavailable')); return; }
+  }
+  if(await offerFile(`money-map-${name}${pass && !plain ? '-locked' : ''}-${today()}.json`, text)){
     if(part !== 'invest'){ S.lastBackup = snap.lastBackup; save(); renderSettings(); renderNag(); }
     toast(`${part === 'all' ? 'Backup' : part === 'spend' ? 'Spending backup' : 'Investments backup'} saved. Keep it somewhere safe (e.g. Google Drive).`);
   }
@@ -5668,6 +5726,10 @@ $('btnRestore').onclick = openRestore; $('btnRestore0').onclick = openRestore;
 $('restoreFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if(!f) return;
   let d; try{ d = JSON.parse(await f.text()); }catch(err){ toast('That file isn’t a Money Map backup.'); return; }
+  if(VAULT.isLocked(d)) return unlockRestore(d);
+  restoreParsed(d);
+};
+function restoreParsed(d){
   const hasSp = d && Array.isArray(d.txns), hasIvKey = d && d.inv && typeof d.inv === 'object';
   if(!hasSp && !hasIvKey){ toast('That file isn’t a Money Map backup.'); return; }
   if(!hasSp){   // investments-only backup: replace investments, leave spending alone
@@ -5697,7 +5759,30 @@ $('restoreFile').onchange = async e => {
     <div class="row2"><button class="btn primary" id="rsYes">Restore</button><button class="btn ghost" id="rsNo">Cancel</button></div>`);
   closeSettings();
   $('rsYes').onclick = go; $('rsNo').onclick = () => showStatus('');
-};
+}
+// a locked backup: try this device's passphrase, otherwise ask for it
+async function unlockRestore(obj){
+  const tryPass = async p => { try{ return JSON.parse(await VAULT.unlock(obj, p)); }catch(e){ return e && e.code === 'version' ? (toast(e.message), 'stop') : null; } };
+  const saved = bkPass();
+  if(saved){ const d = await tryPass(saved); if(d === 'stop') return; if(d) return restoreParsed(d); }
+  const ask = wrong => {
+    closeSettings();
+    showStatus(`🔐 This backup is locked.${wrong ? ' <span style="color:var(--danger)">That passphrase didn\u2019t work — try again.</span>' : ''}
+      <div class="hint" style="margin-top:4px">Enter the passphrase you chose when you made it. It's used only on this device.</div>
+      <form class="pw" id="bkUnForm"><input type="password" id="bkUnIn" placeholder="Backup passphrase" autocomplete="current-password"><button class="btn primary">Unlock</button></form>
+      <button class="btn ghost" id="bkUnSkip" style="margin-top:6px;font-size:13px">Cancel</button>`, wrong ? 'err' : '');
+    $('bkUnIn').focus();
+    $('bkUnSkip').onclick = () => showStatus('');
+    $('bkUnForm').addEventListener('submit', async ev => {
+      ev.preventDefault(); const v = $('bkUnIn').value; if(!v) return;
+      showStatus('🔓 Unlocking…');
+      const d = await tryPass(v); if(d === 'stop') return showStatus('');
+      if(!d) return ask(true);
+      showStatus(''); restoreParsed(d);
+    });
+  };
+  ask(false);
+}
 function exportRows(){
   const list = $('expPeriod').checked ? inPeriod() : S.txns;
   const typeOf = t => { const k = kindOf(t); return {income: 'Income', withdraw: 'Investment withdrawal', offset: 'Refund / reimbursement', neutral: 'Not counted', invest: 'Investment', big: 'Big purchase'}[k] || (GROUP[catOf(t)] === 'needs' ? 'Spending — need' : GROUP[catOf(t)] === 'wants' ? 'Spending — want' : 'Spending — unsorted'); };
@@ -5724,10 +5809,48 @@ $('btnExportX').onclick = async () => {
   await offerFile(`money-map-transactions-${today()}.xlsx`, new Blob([buf]));
 };
 
+/* ---------- locked backups: the passphrase is kept on this device, which already holds the data itself ---------- */
+const BKP_KEY = 'mm.bkpass';
+const bkPass = () => { try{ return localStorage.getItem(BKP_KEY) || ''; }catch(e){ return ''; } };
+function renderBkLock(){
+  const has = !!bkPass();
+  $('bkLock').innerHTML = (has
+    ? `<div class="pinrow"><span>🔐 Backups are locked with your passphrase.</span><button class="btn ghost" id="bkChange">Change</button><button class="btn ghost" id="bkOff">Stop locking</button></div>`
+    : `<div class="pinrow"><span>⚠️ Backups aren't locked: anyone who gets the file can read it.</span><button class="btn" id="bkSet">Lock with a passphrase</button></div>`) + `<div id="bkForm"></div>`;
+  if(has){
+    $('bkChange').onclick = () => bkForm({});
+    $('bkOff').onclick = () => { const was = bkPass(); try{ localStorage.removeItem(BKP_KEY); }catch(e){} renderBkLock();
+      toast('New backups won’t be locked', {label: 'Undo', fn: () => { try{ localStorage.setItem(BKP_KEY, was); }catch(e){} renderBkLock(); }}); };
+  } else $('bkSet').onclick = () => bkForm({});
+}
+// part set = a backup is waiting: lock it with the new passphrase, or save it unlocked this once
+function bkForm({part}){
+  $('bkForm').innerHTML = `<form class="pinf" id="bkF" style="margin-top:8px">
+      ${part ? '<div class="hint" style="margin-bottom:6px"><b>Lock this backup?</b> With a passphrase, the file is useless to anyone who finds it in your Drive, email or chats.</div>' : ''}
+      <input type="password" id="bkP1" placeholder="New passphrase (8+ characters)" autocomplete="new-password" minlength="8" required>
+      <input type="password" id="bkP2" placeholder="Type it again" autocomplete="new-password" required>
+      <div class="hint">Write it down somewhere safe. Without it a locked backup can't be opened, not even by Money Map.</div>
+      <div class="row2"><button class="btn primary">${part ? 'Lock and save' : 'Save passphrase'}</button>
+        ${part ? '<button type="button" class="btn ghost" id="bkPlain">Save unlocked this time</button>' : '<button type="button" class="btn ghost" id="bkCancel">Cancel</button>'}</div>
+      <div class="hint" id="bkMsg" style="color:var(--danger)"></div></form>`;
+  $('bkP1').focus();
+  if($('bkPlain')) $('bkPlain').onclick = () => { $('bkForm').innerHTML = ''; backup(part, true); };
+  if($('bkCancel')) $('bkCancel').onclick = () => { $('bkForm').innerHTML = ''; };
+  $('bkF').addEventListener('submit', ev => {
+    ev.preventDefault();
+    const a = $('bkP1').value, b = $('bkP2').value;
+    if(a.length < 8) return $('bkMsg').textContent = 'Use at least 8 characters — a short phrase is easier to remember than random letters.';
+    if(a !== b) return $('bkMsg').textContent = 'The two don’t match.';
+    try{ localStorage.setItem(BKP_KEY, a); }catch(e){ return $('bkMsg').textContent = 'Couldn’t save it on this device.'; }
+    renderBkLock();
+    if(part) backup(part); else toast('Backups will now be locked with your passphrase');
+  });
+}
+
 /* ---------- settings panel ---------- */
 async function renderSettings(){
   $('backupInfo').textContent = S.lastBackup ? `Last backup: ${new Date(S.lastBackup).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'})}` : 'No backup yet.';
-  renderCustomList(); renderRules(); renderLockSet();
+  renderCustomList(); renderRules(); renderLockSet(); renderBkLock();
   $('salModeBox').classList.toggle('hidden', MS() !== 1);
   document.querySelectorAll('input[name=salMode]').forEach(r => { r.checked = r.value === (S.salMode || 'earned'); });
   $('msSel').innerHTML = Array.from({length: 28}, (_, i) => i + 1).map(d => `<option value="${d}" ${d === MS() ? 'selected' : ''}>${d === 1 ? '1st (calendar month)' : ordinal(d)}</option>`).join('');

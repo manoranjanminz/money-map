@@ -7,6 +7,7 @@ A personal finance tracker for Indian bank statements. Add your statement (Excel
 ## Private by design
 - Statements are read **on your device**. Nothing is uploaded, and there is no bank login and no SMS reading.
 - Data is stored in your browser on that device only. Use ⚙️ Settings → **Download backup** now and then, and **Restore from backup** to move to another phone or computer.
+- Backups can be **locked with a passphrase** (AES-256-GCM, key from PBKDF2-SHA256, 600,000 rounds), so a backup kept on Google Drive or sent to yourself is unreadable without it. Restoring a locked backup asks for the passphrase.
 
 ## Install it on your phone
 - **iPhone:** open the link in Safari → Share → **Add to Home Screen**.
@@ -31,6 +32,7 @@ Switch to **📈 Investments** at the top to see your portfolio: total value, wh
 | `src/core.js` | Statement parsing and categorising, no browser needed |
 | `src/invest.js` | Portfolio maths: merging holdings across accounts, allocation, concentration |
 | `src/invimport.js` | Reading CAS, Groww and INDmoney files into holdings (cost, splits, dollar conversion) |
+| `src/vault.js` | Locking and unlocking backups with a passphrase (WebCrypto) |
 | `src/officecrypto.js` | Opens password-protected .xlsx files in the browser (WebCrypto) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installable app: offline cache, home-screen icon, share target |
 | `tests/` | `node --test tests/*.test.js` (runs automatically on every push) |
